@@ -1,8 +1,13 @@
 //!include common
 //!include light
 @group(1) @binding(0) var<uniform> view: mat4x4f;
-struct VO { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) col: vec4f, @location(3) lp: vec3f, @location(4) ln: vec3f, @location(5) @interpolate(flat) mat: vec4u, @location(6) @interpolate(flat) ii: u32, @location(7) uv: vec2f };
-const CARD = array<vec2f, 10>(vec2f(9.), vec2f(-1.), vec2f(1., -1.), vec2f(1.), vec2f(-1., 1.), vec2f(20., 0.), vec2f(20.74, -1.), vec2f(21., 0.), vec2f(20.55, 0.), vec2f(20.74, 1.)); // leaf cards, then pine boughs
+struct VO { @invariant @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) col: vec4f, @location(3) lp: vec3f, @location(4) ln: vec3f, @location(5) @interpolate(flat) mat: vec4u, @location(6) @interpolate(flat) ii: u32, @location(7) uv: vec2f, @location(8) @interpolate(linear, center) was: vec3f };
+struct Px { @location(0) c: vec4f, @location(1) v: vec2f };
+/** how far this pixel's surface moved since the last frame; 99 = it stood still */
+fn moved(i: VO) -> vec2f { if (i.was.z < .5) { return vec2f(99.); } return i.was.xy - (i.pos.xy - F.jit.xy) * F.res.zw; }
+/** which plant picture a card shows (0 = not a card); blossoming trees wear blossom */
+fn cardOf(m: vec4u, ca: u32) -> u32 { if (m.y != 4u || m.z == 0u) { return 0u; } if (m.x == 1u && pink(unpack4x8unorm(ca))) { if (m.z <= 3u) { return 4u; } if (m.z == 6u) { return 7u; } } return m.z; }
+fn pink(c: vec4f) -> bool { return (c.r > c.g * 1.12 && c.b > c.g * 1.05) || min(c.g, c.b) > .82; }
 
 fn place(p: vec3f, wind: f32, I: Inst) -> vec3f {
   let q = vec4f(unpack2x16snorm(I.q.x), unpack2x16snorm(I.q.y)); let s = vec3f(I.ps.w, I.sy, I.ps.w);
@@ -14,20 +19,31 @@ fn place(p: vec3f, wind: f32, I: Inst) -> vec3f {
   }
   return w;
 }
-@vertex fn vs(@location(0) p: vec3f, @location(1) nw: vec4f, @location(2) c: vec4f, @location(3) m: vec4u, @location(4) ii: u32) -> VO {
+/** where a vertex of the picture (not of its shadow) stands */
+fn stands(p: vec3f, wind: f32, I: Inst) -> vec3f { var w = place(p, max(wind, 0.), I); if (wind > .005 && p.y < 2.4) { let e = F.cam.xyz - w; let k = smoothstep(2.6, 1.3, length(e.xz)); w.y -= k * max(0., .75 - e.y); } return w; }   // plants duck out of the lens
+@vertex fn vs(@location(0) p: vec3f, @location(1) nw: vec4f, @location(2) c: vec4f, @location(3) m: vec4u, @location(4) ii: u32, @location(5) uv: vec2f) -> VO {
   let I = insts[ii]; var o: VO; let q = vec4f(unpack2x16snorm(I.q.x), unpack2x16snorm(I.q.y)); let s = vec3f(I.ps.w, I.sy, I.ps.w);
-  o.wp = place(p, max(nw.w, 0.), I);
-  if (nw.w > .005 && p.y < 2.4) { let e = F.cam.xyz - o.wp; let k = smoothstep(2.6, 1.3, length(e.xz)); o.wp.y -= k * max(0., .75 - e.y); } // plants duck out of the lens
+  o.wp = stands(p, nw.w, I);
   o.pos = view * vec4f(o.wp, 1.); o.n = normalize(qrot(q, nw.xyz / max(s, vec3f(1e-4)))); o.lp = p * s; o.ln = nw.xyz;
   var col = lin(c.rgb * 1.275); if (m.x == 1u) { col *= lin(unpack4x8unorm(I.ca).rgb); } else if (m.x == 2u) { col *= lin(unpack4x8unorm(I.cb).rgb); }
-  o.col = vec4f(col, c.a); o.mat = m; o.ii = ii; o.uv = CARD[select(0u, min(m.z, 9u), m.y == 4u)]; return o;
+  o.col = vec4f(col, c.a); o.mat = m; o.ii = ii; o.uv = uv * 16.; if (m.y == 4u) { o.mat.z = cardOf(m, I.ca); } o.was = vec3f(0.); if (f32(ii) >= F.out_.z) { let q = F.prevVP * vec4f(place(p, max(nw.w, 0.), prevI[ii - u32(F.out_.z)]), 1.); if (q.w > .05) { o.was = vec3f(q.x / q.w * .5 + .5, .5 - q.y / q.w * .5, 1.); } } return o;
 }
+// First the depth of everything solid, then colour only for what is in front: leaves hide a great many other leaves.
+struct PO { @invariant @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) wp: vec3f, @location(2) @interpolate(flat) card: vec2u };
+@vertex fn vsPre(@location(0) p: vec3f, @location(1) nw: vec4f, @location(3) m: vec4u, @location(4) ii: u32, @location(5) uv: vec2f) -> PO { let I = insts[ii]; let w = stands(p, nw.w, I); return PO(view * vec4f(w, 1.), uv * 16., w, vec2u(cardOf(m, I.ca), m.y)); }
+@fragment fn fsPre() { }
+@fragment fn fsPreLeaf(i: PO) { gPix = i.pos.xy;
+  let q = F.res.x / F.out_.x; let dx = dpdx(i.uv) * q; let dy = dpdy(i.uv) * q; let k = i.card.x; let a = textureSampleGrad(leafC, rep, i.uv, max(k, 1u) - 1u, dx, dy).a; let e = abs(dot(normalize(cross(dpdx(i.wp), dpdy(i.wp))), normalize(F.cam.xyz - i.wp)));   // cards seen edge-on dissolve
+  // sharp edges close by; farther off, where a leaf is smaller than a pixel, coverage is dithered and evens out over frames
+  if (k > 0u) { let t = max(length(dx), length(dy)) * 512.; if (k < 7u && k != 5u && e < .10 + (.26 + .4 * smoothstep(5., 1.5, distance(i.wp, F.cam.xyz))) * ign(13.)) { discard; } if (a < mix(.5, .06 + .86 * ign(5.), smoothstep(.6, 2.5, t))) { discard; } }
+  // leaves step aside when they stand between the camera and the boy
+  if (k > 0u || i.card.y == 28u) { let to = i.wp - F.cam.xyz; let dc = length(to); var show = smoothstep(2.5, 3.1, dc); if (F.player.w > 0.) { let ax = F.player.xyz + vec3f(0., 1., 0.) - F.cam.xyz; let L = length(ax); let al = dot(to, ax) / L; if (al < L - .3) { let off = length(to - ax / L * al); show = min(show, select(smoothstep(.70, .95, off), smoothstep(.28, .46, off), i.card.y == 28u)); } } if (show < ign(3.)) { discard; } }
+}
+struct LD { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) card: u32 };
+@vertex fn vsLeafDepth(@location(0) p: vec3f, @location(1) nw: vec4f, @location(3) m: vec4u, @location(4) ii: u32, @location(5) uv: vec2f) -> LD { let I = insts[ii]; return LD(view * vec4f(place(p, max(nw.w, 0.), I), 1.), uv * 16., cardOf(m, I.ca)); }
+@fragment fn fsLeafDepth(i: LD) { let a = textureSample(leafC, rep, i.uv, max(i.card, 1u) - 1u).a; if (i.card > 0u && a < .38) { discard; } }
 @vertex fn vsDepth(@location(0) p: vec3f, @location(1) nw: vec4f, @location(4) ii: u32) -> @builtin(position) vec4f { return view * vec4f(place(p, max(nw.w, 0.), insts[ii]), 1.); }
 
-fn bricks(uv: vec2f, sz: vec2f, gap: f32, fade: f32) -> vec2f { // x: mortar mask, y: per-block random
-  let r = floor(uv.y / sz.y); let u = uv.x / sz.x + .5 * (r % 2.) + hash2(vec2f(r, 3.)) * .3; let c = floor(u); let f = vec2f(fract(u) * sz.x, fract(uv.y / sz.y) * sz.y);
-  let d = min(min(f.x, sz.x - f.x), min(f.y, sz.y - f.y)); return vec2f(smoothstep(gap, gap * 2.2, d) * fade + (1. - fade), hash2(vec2f(c, r)));
-}
 fn zig(x: f32) -> f32 { return abs(fract(x) * 2. - 1.); }
 fn balloon(lp0: vec3f, st: Style, scale: f32, fy: f32) -> vec3f {
   let p = lp0 / scale; let a = atan2(p.z, p.x) / 6.2831853 + .5; let v = p.y / 2.42; let k = u32(st.k.x); let n = st.k.y; var c = st.c[0].rgb; let aa = fy / scale / 2.42 * 1.2 + .0004;
@@ -47,73 +63,58 @@ fn balloon(lp0: vec3f, st: Style, scale: f32, fy: f32) -> vec3f {
   if (st.base.w > 0. && v < st.base.w) { c = st.base.rgb; }
   let seam = abs(fract(a * 24.) - .5) * 2.; return c * mix(.80, 1., smoothstep(1., .93, seam));
 }
-/** a sprig of leaflets drawn inside one card: x coverage, y random per leaflet, z distance from its midrib */
-fn sprig(uv: vec2f, f: f32) -> vec3f {
-  let s = abs(uv.y); let side = step(0., uv.y); let a = (uv.x * .5 + .5) * 4.4 - s * 1.25 + side * .5; let x = (fract(a) - .5) * 2.; let L = 1. - .5 * uv.x * uv.x; let q = s / L;
-  let w = pow(max(sin(clamp(q, 0., 1.) * 2.95 + .14), 0.), .72); let cov = clamp((w - abs(x)) / max(f * 4.4, .03) + .5, 0., 1.) * step(q, 1.);
-  let far = smoothstep(1., .82, length(uv)); let k = smoothstep(.10, .30, f); return vec3f(mix(max(cov, step(s, .035)), far, k), hash2(vec2f(floor(a), side)) * (1. - k) + .5 * k, abs(x));
-}
-/** the same card covered in small five-petalled blossoms */
-fn bloom(uv: vec2f, f: f32) -> vec3f {
-  let p = uv * 2.3 + 9.; let c = floor(p); var cov = 0.; var id = .5; var eye = 1.; for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let g = c + vec2f(f32(x), f32(y)); let h = hash2(g); let o = p - g - .2 - .6 * vec2f(h, fract(h * 71.3)); let r = length(o); let e = .60 * (.72 + .28 * cos(atan2(o.y, o.x) * 5. + h * 6.)); let k = clamp((e - r) / max(f * 2.3, .04) + .5, 0., 1.); if (k > cov) { cov = k; id = h; eye = r / .6; } } }
-  let b = smoothstep(.12, .3, f); return vec3f(mix(cov, smoothstep(1.05, .85, length(uv)), b), mix(id, .5, b), mix(eye, .6, b));
-}
-fn pink(c: vec4f) -> bool { return (c.r > c.g * 1.12 && c.b > c.g * 1.05) || min(c.g, c.b) > .82; }
-fn needles(uv0: vec2f, f: f32) -> f32 { let u = uv0.x - 20.; let s = abs(uv0.y); let st = fract(u * 13. - s * 5.); let edge = clamp(1.12 - smoothstep(.25, 1., s) * .62 - smoothstep(.7, 1.02, u) * .5, 0., 1.); return mix(step(st, edge), step(s * .9 + max(u - .8, 0.) * 1.6, 1.), smoothstep(.06, .2, f)); }
-fn surface(i: VO, fuv: f32) -> vec4f {
+/** which side a surface is painted from: the axis it faces most, blended at the corners */
+struct Side { uv: vec2f, dx: vec2f, dy: vec2f };
+fn side(p: vec3f, n: vec3f, dx: vec3f, dy: vec3f) -> Side { let a = n * n * n * n; let w = a / (a.x + a.y + a.z); let r = ign(11.); if (r < w.x) { return Side(p.zy, dx.zy, dy.zy); } if (r < w.x + w.y) { return Side(p.xz, dx.xz, dy.xz); } return Side(p.xy, dx.xy, dy.xy); }
+/** paint-box colours as they look on real things */
+fn natural(c: vec3f) -> vec3f { let l = dot(c, vec3f(.3, .59, .11)); return mix(vec3f(l), c, .66) * mix(.52, .74, smoothstep(.12, .6, l)) * mix(1., .76, smoothstep(.05, .4, (c.g - max(c.r, c.b)) / (c.g + .001))); }
+fn surface(i: VO, leafA: vec4f, leafB: vec4f) -> vec4f {
   let I = insts[i.ii]; let ca = unpack4x8unorm(I.ca); let cb = unpack4x8unorm(I.cb); var s: Surf; var n = normalize(i.n); let pat = i.mat.y; let lp = i.lp;
   s.alb = i.col.rgb; s.ao = i.col.a; s.rough = .85; s.spec = .4; s.trans = 0.; s.emi = vec3f(0); s.metal = 0.; let emi = f32(i.mat.z) / 255.; let an = abs(i.ln);
-  var uv = lp.xy; if (an.x > an.z) { uv = lp.zy; } if (an.y > .85) { uv = lp.xz; } let fw = max(fwidth(uv.x), fwidth(uv.y)) + 1e-5; let night = F.sunDir.w; let fy = fwidth(lp.y); let px = dpdx(i.wp); let py = dpdy(i.wp);
+  var uv = lp.xy; if (an.x > an.z) { uv = lp.zy; } if (an.y > .85) { uv = lp.xz; } let fw = max(fwidth(uv.x), fwidth(uv.y)) + 1e-5; let night = F.sunDir.w; let fy = fwidth(lp.y); let px = dpdx(i.wp); let py = dpdy(i.wp); let lx = dpdx(lp); let ly = dpdy(lp); let ux = dpdx(i.uv); let uy = dpdy(i.uv); let own = fract(I.ps.xz * .371) * 7.;
   var h = 0.; let V = normalize(F.cam.xyz - i.wp); let near = smoothstep(.03, .004, fw); let mid = smoothstep(.12, .02, fw); var sky = vec4f(0.);   // h: micro height in metres
   switch pat {
-    case 1u: { let b = bricks(uv, vec2f(.95, .46), .018, smoothstep(.16, .04, fw)); let g = noise3(lp * 2.3); let f = noise3(lp * 19.); s.alb *= mix(.58, 1., b.x) * (.80 + .28 * b.y) * (.84 + .22 * g) * mix(1., .84 + .32 * f, mid); s.alb *= mix(vec3f(1), vec3f(.80, .84, .68), smoothstep(.55, .85, noise3(lp * .35 + 3.)) * .8); h = (b.x * .014 + f * .009 * near + g * .012) * mid; s.rough = .92; }
-    case 13u: { let b = bricks(uv, vec2f(.34, .13), .008, smoothstep(.05, .015, fw)); let f = noise3(lp * 40.); s.alb *= mix(vec3f(1.3, 1.26, 1.2), vec3f(1), b.x) * (.68 + .5 * b.y) * (.9 + .2 * f); h = (b.x * .007 + f * .002) * mid; s.rough = .9; }
-    case 2u: { let t = select(lp.x, lp.z, an.x > an.z * 1.3 && an.x > .2); let sl = lp.y / .34; let u = t / .27 + .5 * (floor(sl) % 2.); let fu = abs(fract(u) - .5) * 2.; let fd = smoothstep(.12, .03, fw); let r = hash2(vec2f(floor(u), floor(sl))); let fr = fract(sl); let wear = noise3(lp * 1.3); let f = noise3(lp * 24.);
-      s.alb *= mix(1., mix(1.05, .55, smoothstep(.74, 1., fu)) * mix(.62, 1., smoothstep(0., .16, fr)), fd) * mix(1., .70 + .52 * r, fd * .85 + .15) * (.80 + .34 * wear) * mix(1., .86 + .28 * f, mid); s.alb = mix(s.alb, vec3f(dot(s.alb, vec3f(.3, .6, .1))) * vec3f(1.1, 1.05, .9), .10 + .18 * smoothstep(.5, .8, noise3(lp * .8 + 9.)));
-      h = (sqrt(max(1. - fu * fu, 0.)) * .02 - fr * .022 + r * .008 + f * .002 * near) * fd; s.rough = .68; s.spec = .5; }
-    case 3u: { let q = lp * vec3f(9., 1.7, 9.); let g = noise3(q) * .5 + noise3(lp * vec3f(34., 4., 34.)) * .5; let f = noise3(lp * vec3f(90., 7., 90.)); let k = smoothstep(.08, .01, fw); s.alb *= mix(1., .55 + .78 * g, k) * mix(1., .82 + .36 * f, near); h = (g * .007 + f * .002 * near) * k; s.rough = .78; s.spec = .45; }
-    case 4u: { s.trans = .7; s.spec = .28; s.rough = .72; let g = noise3(i.wp * 1.7); s.alb *= .78 + .40 * g; s.alb *= 1. + .22 * (hash1(floor(I.ps.xyz)) - .5); s.alb = mix(vec3f(dot(s.alb, vec3f(.3, .59, .11))), s.alb, .9);
-      if (pink(ca)) { s.alb = lin(ca.rgb) * (.62 + .5 * i.col.a); s.trans = .95; if (i.uv.x < 2.) { let q = bloom(i.uv, fuv); s.alb *= mix(.86, 1.16, q.y) * mix(vec3f(1.05, .62, .72), vec3f(1.04, 1.06, 1.05), smoothstep(.0, .55, q.z)); n = normalize(n + (vec3f(hash2(vec2f(q.y, 1.)), .5, hash2(vec2f(q.y, 3.))) - .5) * .5); } }
-      else if (i.uv.x < 2.) { let q = sprig(i.uv, fuv); let r = q.y; s.alb *= mix(vec3f(.80, .86, .84), vec3f(1.18, 1.12, .96), r) * mix(1.12, .92, q.z * (1. - smoothstep(.1, .3, fuv))); n = normalize(n + (vec3f(hash2(vec2f(r, 1.)), hash2(vec2f(r, 2.)), hash2(vec2f(r, 3.))) - .5) * .7); } else if (i.uv.x > 19.) { let u = i.uv.x - 20.; s.alb *= mix(.62, 1.16, u) * (.8 + .4 * hash2(vec2f(floor(u * 13. - abs(i.uv.y) * 5.), sign(i.uv.y)))); n = normalize(n + vec3f(0., .25, 0.)); }
-      else { let a = noise3(i.wp * 2.6); let b = noise3(i.wp * 6.1); s.alb *= .62 + .5 * a + .3 * b; n = normalize(n + (vec3f(a, b, noise3(i.wp * 3.3 + 20.)) - .5) * 1.1); } }
+    case 1u, 13u: { if (i.mat.z > 0u) { let t = tx(PLASTER, i.uv * vec2f(.4, .6) + floor(lp.xy * 3.) * .37, ux * .5, uy * .5); let f = tx(DIRT, lp.xy + lp.zy * .5, lx.xy, ly.xy); let e = min(i.uv, 1. - i.uv) * vec2f(.36, .6); let j = smoothstep(.004, .020, min(e.x, e.y)); s.alb = mix(vec3f(dot(s.alb, vec3f(.3, .59, .11))), s.alb, .72) * .80 * t.c * (.55 + .5 * f.c.g) * mix(.55, 1., j); s.ao *= mix(.5, 1., j) * f.o; n = normalize(n + (vec3f(t.n.x, t.n.y, f.n.x) + f.n.xyy * .5) * .6); s.rough = .95; s.spec = .3; break; } let q = side(lp, i.ln, lx, ly); let t = tx(select(STONE, BRICK, pat == 13u), q.uv + own, q.dx, q.dy); s.alb = mix(vec3f(dot(s.alb, vec3f(.3, .59, .11))), s.alb, .72) * select(.82, .70, pat == 13u); let g = noise3(lp * .9 + 3.); let damp = smoothstep(.55, .85, noise3(lp * .33 + 7.) * .7 + g * .3); s.alb *= t.c * mix(vec3f(1.04), vec3f(.62, .66, .56), damp * .75); n = tiltN(n, px, py, q.dx, q.dy, t.n, 1.); s.rough = t.r; s.ao *= t.o; s.spec = .4; }
+    case 2u: { let t = tx(TILE, i.uv + own, ux, uy); let g = noise3(lp * .55 + own.x); s.alb = natural(s.alb) * t.c * (.72 + .56 * g); s.alb = mix(s.alb, vec3f(dot(s.alb, vec3f(.3, .6, .1))) * vec3f(1.08, 1.03, .94), .12 + .34 * smoothstep(.45, .8, noise3(lp * .8 + 9.))); n = tiltN(n, px, py, ux, uy, t.n, 1.); s.rough = t.r; s.ao *= t.o; s.spec = .4; }
+    case 3u, 29u, 28u: { let l = select(select(PLANK, WOOD, pat == 3u), BARK, pat == 28u); let t = tx(l, i.uv * I.ps.w + own, ux * I.ps.w, uy * I.ps.w); if (pat == 3u) { s.alb = mix(vec3f(dot(s.alb, vec3f(.3, .59, .11))) * vec3f(1.12, 1., .88), s.alb, .52) * .78; } if (pat == 29u) { s.alb = mix(vec3f(dot(s.alb, vec3f(.3, .59, .11))), s.alb, .74) * .82; } s.alb *= t.c * (.82 + .36 * noise3(lp * 1.3)); n = tiltN(n, px, py, ux, uy, t.n, 1.); s.rough = t.r; s.ao *= t.o; s.spec = .4; if (pat == 28u) { s.alb = mix(s.alb, s.alb * vec3f(.72, .92, .52), smoothstep(1.6, .1, lp.y) * smoothstep(.35, .65, noise3(i.wp * 1.9))); } }
+    case 4u: { s.spec = .22; s.rough = .78; let g = noise3(i.wp * 1.3) * .6 + noise3(i.wp * .37) * .4; let own1 = hash1(floor(I.ps.xyz * 3.));
+      if (i.mat.z > 0u) { let own_ = leafB.w; var c = natural(s.alb); if (i.mat.z == 5u) { c = mix(c, vec3f(dot(c, vec3f(.3, .59, .11))) * vec3f(.70, 1.08, .70), .66) * .9; } c *= mix(vec3f(.90, .94, 1.04), vec3f(1.10, 1.04, .86), g) * (.86 + .28 * own1); let rel = leafA.rgb * leafA.rgb * 2.5; s.alb = rel * mix(vec3f(1.), c, own_);
+        var G = normalize(cross(px, py)); if (dot(G, V) < 0.) { G = -G; } let L = tiltN(G, px, py, ux, uy, leafB.xy * 2. - 1., 1.); s.ao *= leafB.z; s.trans = .35; if (i.mat.z == 6u || i.mat.z == 7u) { let deep = mix(.42, 1.15, smoothstep(.25, .7, noise3(i.wp * 1.9))); s.ao = min(s.ao * deep, 1.); s.alb *= mix(.8, 1.08, deep); } let bloom_ = i.mat.z == 4u || i.mat.z == 7u; let thru = clamp(-dot(L, F.sunDir.xyz) * .9 + .12, 0., 1.); s.thin = s.alb * mix(vec3f(1.25, 1.15, .45), vec3f(1.), select(0., 1., bloom_)) * thru * own_ * .9; n = normalize(mix(L, n, .62)); if (dot(n, V) < -.2) { n = normalize(n + V * .4); } }
+      else { s.alb = natural(s.alb) * (.72 + .5 * g); s.trans = .4; } }
     case 5u: { s.alb = balloon(lp, styles[u32(I.param)], I.ps.w, fy); let r = I.ps.w; let w = noise3(lp * vec3f(1.1, .5, 1.1)); s.alb *= .90 + .12 * w; s.rough = .74; s.spec = .4; s.trans = .5; s.ao = .95; h = w * .08 + noise3(lp * vec3f(5., 1.2, 5.)) * .012; s.emi = s.alb * vec3f(1.25, .85, .5) * cb.a * night * 1.3 * smoothstep(1.35, .1, lp.y / r / 2.42 + .25); }
-    case 6u: { s.rough = .06; s.spec = .75; let cell = hash1(floor(I.ps.xyz * .7) + floor(lp * .9)); let lit = step(.28, cell); if (emi > .5) { let cur = smoothstep(.42, .5, abs(fract(uv.x * 1.15 + .5) - .5) * 2. + .25 * sin(uv.x * 60.) * .1) ; s.alb = mix(vec3f(.018, .022, .028), vec3f(.30, .26, .20), cur * .55 * step(.4, cell)); s.emi = vec3f(2.0, .86, .2) * night * mix(.12, 1., lit) * mix(1., .7, cur); let wob = noise3(i.wp * 1.9); h = wob * .012; } }
+    case 6u: { s.rough = .06; s.spec = .75; let cell = hash1(floor(I.ps.xyz * .7) + floor(lp * .9)); let lit = step(.28, cell); if (emi > .5) { let cur = smoothstep(.42, .5, abs(fract(uv.x * 1.15 + .5) - .5) * 2. + .25 * sin(uv.x * 60.) * .1) ; s.alb = mix(vec3f(.018, .022, .028), vec3f(.30, .26, .20), cur * .55 * step(.4, cell)); s.emi = vec3f(2.0, .86, .2) * night * mix(.12, 1., lit) * mix(1., .7, cur); let wob = noise3(i.wp * 1.9); h = wob * .012; let rr = reflect(-V, normalize(n + vec3f(wob - .5, noise3(i.wp * 2.3 + 9.) - .5, wob - .5) * .05)); let line = .10 + .22 * noise3(rr * 3.1 + own.x) + .10 * noise3(rr * 13.); let out = mix(vec3f(.045, .058, .03) * (F.ambSky.rgb + F.sunCol.rgb * .22), skyBase(vec3f(rr.x, abs(rr.y), rr.z)), smoothstep(line - .015, line + .02, rr.y)); s.emi += out * (.055 + .6 * pow(1. - max(dot(n, V), 0.), 4.)); s.spec = .3; } }
     case 7u: { let l = clamp(dot(n, F.sunDir.xyz) * .5 + .5, 0., 1.); let nn = noise3(lp * 2.1) * .5 + noise3(lp * 5.3) * .3 + noise3(lp * 13.) * .2; let k = smoothstep(.1, .95, l * .7 + .28 * clamp(lp.y / I.sy * .9, 0., 1.) + (nn - .5) * .55); let c = mix(F.ambSky.rgb * .95 + F.fog.rgb * .45, F.sunCol.rgb * .62 + F.ambSky.rgb * .35, k); let e = clamp(dot(normalize(i.n), V) + (nn - .5) * .5, 0., 1.); sky = vec4f(mix(mix(c, F.fog.rgb, .18), skyColor(-V), smoothstep(.5, .04, e) * .92), 1.); }
-    case 8u: { let g = noise3(lp * 1.7) * .6 + noise3(lp * 7.) * .4; let f = noise3(lp * 46.); s.alb *= .84 + .20 * g; s.alb *= mix(vec3f(.70, .64, .55), vec3f(1), smoothstep(.1, 1.25, lp.y + g * .8)); let run = noise3(vec3f(lp.x * 5., lp.y * .35, lp.z * 5.)); s.alb *= mix(1., .88, smoothstep(.58, .8, run)); h = (g * .012 + f * .0035 * near) * mid; s.rough = .95; s.spec = .3; }
+    case 8u: { let q = side(lp, i.ln, lx, ly); let t = tx(PLASTER, q.uv + own, q.dx, q.dy); let g = noise3(lp * 1.7) * .6 + noise3(lp * 7.) * .4; let run = noise3(vec3f(lp.x * 4., lp.y * .30, lp.z * 4.)); s.alb *= t.c * .92 * mix(vec3f(.55, .52, .44), vec3f(1.), smoothstep(-.1, 1.0, lp.y + g * .9 - .25)) * mix(vec3f(1.), vec3f(.80, .78, .72), smoothstep(.52, .80, run) * .8); n = tiltN(n, px, py, q.dx, q.dy, t.n, 1.); s.rough = t.r; s.ao *= t.o; s.spec = .3; }
     case 9u: { let f = noise3(lp * vec3f(70., 26., 70.)); s.alb *= .80 + .36 * mix(.5, f, near) ; s.alb *= .92 + .16 * noise3(lp * 9.); s.trans = .22; h = f * .004 * near; s.spec = .3; }
     case 10u: { s.rough = .36; s.spec = .8; s.metal = .35; s.alb *= .92 + .12 * noise3(lp * 5.); }
     case 11u: { let g = noise3(lp * 3.1 + f32(I.mesh)) * .7 + noise3(lp * 8.) * .3; let f = noise3(lp * vec3f(60., 24., 60.)); s.alb = mix(s.alb, lin(cb.rgb), smoothstep(.565, .6, g + (f - .5) * .06)) * (.84 + .3 * mix(.5, f, near)); s.trans = .15; h = f * .003 * near; s.spec = .35; }
-    case 12u: { let w = sin(lp.y * 46.) * sin((lp.x + lp.z) * 30.); let k = smoothstep(.05, .012, fw); s.alb *= mix(.9, .72 + .36 * w, k); h = w * .008 * k; s.rough = .7; }
+    case 12u: { s.alb = mix(vec3f(dot(s.alb, vec3f(.3, .59, .11))) * vec3f(1.15, 1., .8), s.alb, .5) * .8; let q = uv * vec2f(9., 26.); let row = floor(q.y); let bow = fract(q.y) * 2. - 1.; let over = cos((q.x + row * .5) * 6.2832); let w = sqrt(max(1. - bow * bow, 0.)) * (.62 + .38 * over); let k = smoothstep(.030, .008, fw); let cane = .8 + .4 * hash1(vec3f(row, floor(q.x + row * .5), 3.)); s.alb *= mix(.82, (.22 + .95 * w) * cane, k); h = w * .012 * k; s.rough = .62; }
     case 14u: { s.trans = .3; let f = noise3(lp * 15.); s.alb *= .88 + .18 * f; h = f * .004; s.spec = .2; }
-    case 15u: { s.emi = s.alb * mix(.35, 3.2, night) * emi; s.trans = .5; }
+    case 15u: { s.alb = mix(vec3f(.42, .40, .34) * (.8 + .4 * noise3(lp * 7.)), s.alb, max(night, step(s.alb.g, .3))); s.rough = .16; s.spec = .8; s.emi = s.alb * mix(.35, 3.2, night) * emi; s.trans = .5; }
     case 16u: { let g = noise3(lp * 30.); let f = noise3(lp * 230.); s.alb *= mix(vec3f(1.), vec3f(1.05, .95, .92), g) ; s.trans = .32; s.rough = .56; s.spec = .5; h = f * .0004 * smoothstep(.004, .0008, fw); }
     case 17u: { s.rough = .06; s.spec = 1.; }
     case 18u: { let k = smoothstep(.012, .002, fw); let g = noise3(lp * vec3f(120., 9., 120.)); s.alb *= mix(1., .55 + .85 * g, k); h = g * .0022 * k; s.rough = .60; s.spec = .4; s.trans = .1; }
-    case 19u: { let k = smoothstep(.006, .001, fw); let w = sin(uv.x * 1500.) * sin(uv.y * 1500.); let fold = noise3(lp * vec3f(16., 7., 16.)); s.alb *= mix(1., .94 + .07 * w, k) * (.86 + .24 * fold); h = fold * .006 + w * .00015 * k; s.rough = .92; s.spec = .3; s.trans = .16; s.alb += s.alb * pow(1. - max(dot(n, V), 0.), 3.) * .5; }
+    case 19u: { let k = smoothstep(.006, .001, fw); let w = sin(uv.x * 1500.) * sin(uv.y * 1500.); let fold = noise3(lp * vec3f(16., 7., 16.)); s.alb = mix(vec3f(dot(s.alb, vec3f(.3, .59, .11))), s.alb, .80) * mix(1., .92 + .09 * w, k) * (.80 + .34 * fold); h = fold * .022 + noise3(lp * vec3f(41., 19., 41.)) * .004 + w * .00015 * k; s.rough = .92; s.spec = .3; s.trans = .16; s.alb += s.alb * pow(1. - max(dot(n, V), 0.), 3.) * .5; }
     case 20u: { let g = noise3(lp * 85.); let g2 = noise3(lp * 14.); s.alb *= .74 + .34 * g2 + .14 * g; h = (g * .0009 + g2 * .003) * smoothstep(.01, .002, fw); s.rough = .5; s.spec = .6; }
     case 21u: { let k = smoothstep(.012, .002, fw); let a = atan2(lp.z, lp.x) * 22.; let w = abs(sin(a)) * .6 + .4 * abs(sin(lp.y * 210. + abs(sin(a)) * 1.6)); s.alb *= mix(.95, .66 + .5 * w, k); h = w * .004 * k; s.rough = .97; s.spec = .15; s.trans = .2; }
     case 22u: { let r = length(lp.xz); let k = smoothstep(.012, .002, fw); let w = sin(r * 420.) * .5 + .5; let z = sin(atan2(lp.z, lp.x) * 60. + floor(r * 67.) * 1.5) * .5 + .5; s.alb *= mix(.92, .7 + .3 * w + .16 * z, k); h = w * .0015 * k; s.rough = .72; s.trans = .15; }
     case 23u: { s.metal = 1.; s.rough = .26; s.alb *= 1.05; s.emi = s.alb * emi * 1.1; }
-    case 24u: { let g = noise3(i.wp * 11.); let f = noise3(i.wp * 38.); s.alb *= .62 + .5 * g + .3 * f * near; h = (g * .03 + f * .01 * near) * mid; s.rough = .97; s.spec = .2; }
+    case 24u: { let q = side(i.wp, i.n, px, py); let t = tx(SOIL, q.uv, q.dx, q.dy); s.alb *= t.c; n = tiltN(n, px, py, q.dx, q.dy, t.n, 1.); s.rough = t.r; s.ao *= t.o; s.spec = .2; }
     case 25u: { let g = noise3(lp * vec3f(70., 9., 70.)); s.alb *= .86 + .24 * g; s.trans = .55; s.rough = .42; s.spec = .55; }
     case 26u: { let q = vec2f(lp.z * 60., lp.y * 60. + .5 * (floor(lp.z * 60.) % 2.)); let d = length(fract(q) - .5); s.alb *= .7 + .6 * smoothstep(.6, .2, d); s.rough = .28; s.spec = 1.; s.metal = .3; h = -d * .002; }
-    case 27u: { let q = i.wp; let g = noise3(q * vec3f(.35, .9, .35)) * .5 + noise3(q * vec3f(1.1, 2.3, 1.1)) * .3 + noise3(q * 4.) * .2; let f = noise3(q * 13.); s.alb *= .58 + .74 * g + .16 * f * mid; h = g * .12 + f * .02 * mid; s.rough = .95; s.spec = .3; }
-    default: { s.trans = .2; s.spec = .3; }
+    case 27u: { let q = side(i.wp, i.n, px, py); let t = tx(ROCK, q.uv, q.dx, q.dy); let g = noise3(i.wp * .8); s.alb *= t.c * (.62 + .5 * g); let mo = smoothstep(.50, .78, noise3(i.wp * 1.4 + 4.) * .6 + i.n.y * .32 + (t.h - .5) * .3) * (1. - ca.a); s.alb = mix(s.alb, vec3f(.085, .115, .035) * (.6 + .8 * g), mo * .8); n = tiltN(n, px, py, q.dx, q.dy, t.n, 1.); s.rough = t.r; s.ao *= t.o; s.spec = .3; }
+    default: { s.alb = mix(vec3f(dot(s.alb, vec3f(.3, .59, .11))), s.alb, .84) * (.90 + .16 * noise3(lp * 9.)); s.trans = .2 * smoothstep(-.35, .0, dot(i.n, F.sunDir.xyz)); s.spec = .3; if (i.mat.z > 0u) { s.trans = 0.; n = normalize(n - F.sunDir.xyz * (max(dot(n, F.sunDir.xyz), 0.) + .02)); } }   // an indoor ceiling never sees the sun
   }
   let hx = dpdxFine(h); let hy = dpdyFine(h); if (h != 0.) { n = bumpN(n, px, py, hx, hy); }
   // snow settles on anything facing up
   if (ca.a > 0. && i.mat.w > 0u && pat != 6u && pat != 5u && pat != 7u) {
-    let m = f32(i.mat.w) / 255.; let g = noise3(i.wp * 1.15) * .65 + noise3(i.wp * 4.3) * .35; var up = i.n.y; if (pat == 4u) { up = i.n.y * .8 + .12; }
+    let m = f32(i.mat.w) / 255.; let g = noise3(i.wp * 1.15) * .58 + noise3(i.wp * 4.3) * .28 + noise3(i.wp * 21.) * .14; var up = i.n.y; if (pat == 4u) { up = i.n.y * .8 + .12; }
     let k = smoothstep(.0, .10, up * .62 - .36 + (ca.a - .5) * .9 + (g - .5) * .85) * smoothstep(.12, .38, up) * m; s.alb = mix(s.alb, vec3f(.80, .84, .91), k); s.ao = mix(s.ao, 1., k * .6); s.trans *= 1. - k * .6; s.rough = mix(s.rough, .7, k); s.spec = mix(s.spec, .5, k); s.metal *= 1. - k; n = normalize(mix(n, i.n, k * .7));
   }
   s.n = n; return select(vec4f(applyFog(shade(s, i.wp), i.wp), 1.), sky, sky.a > 0.);
 }
-@fragment fn fs(i: VO) -> @location(0) vec4f { return surface(i, 1.); }
-struct Leafy { @location(0) c: vec4f, @builtin(sample_mask) m: u32 };
-@fragment fn fsLeaf(i: VO) -> Leafy {
-  let f = max(fwidth(i.uv.x), fwidth(i.uv.y)); let e = dot(normalize(i.n), normalize(F.cam.xyz - i.wp)); let fe = fwidth(e); var cov = 1.; if (i.mat.y == 4u) { if (i.uv.x < 2.) { if (pink(unpack4x8unorm(insts[i.ii].ca))) { cov = bloom(i.uv, f).x; } else { cov = sprig(i.uv, f).x; } } else if (i.uv.x > 19.) { cov = needles(i.uv, f); } else { let k = noise3(i.wp * 2.6) * .55 + noise3(i.wp * 6.1) * .45; cov = clamp((e * 1.5 + k - .82) / max(fe * 2.5, .12) + .5, 0., 1.); } }   // far crowns get a ragged, leafy outline
-  
-  // leaves step aside when they stand between the camera and the boy
-  let to = i.wp - F.cam.xyz; let dc = length(to); var show = smoothstep(1.2, 2.3, dc); if (F.player.w > 0.) { let ax = F.player.xyz + vec3f(0., 1., 0.) - F.cam.xyz; let L = length(ax); let al = dot(to, ax) / L; if (al < L - .3) { show = min(show, smoothstep(.55, 1.5, length(to - ax / L * al))); } } let sk = u32(clamp(show * 5. - .5 + hash2(i.pos.xy) * .9, 0., 4.)); if (sk == 0u) { discard; }
-  if (cov < .12) { discard; } var m = select(0u, 1u, cov > .12) | select(0u, 8u, cov > .37) | select(0u, 4u, cov > .62) | select(0u, 2u, cov > .87); m &= array<u32, 5>(0u, 4u, 9u, 13u, 15u)[sk]; return Leafy(surface(i, f), m);
+@fragment fn fs(i: VO) -> Px { gPix = i.pos.xy; return Px(surface(i, vec4f(0.), vec4f(0.)), moved(i)); }
+@fragment fn fsLeaf(i: VO) -> Px { gPix = i.pos.xy;
+  let q = F.res.x / F.out_.x; let dx = dpdx(i.uv) * q; let dy = dpdy(i.uv) * q; let l = max(i.mat.z, 1u) - 1u; let A = textureSampleGrad(leafC, rep, i.uv, l, dx, dy); let B = textureSampleGrad(leafN, rep, i.uv, l, dx, dy);
+  return Px(surface(i, A, B), moved(i));
 }

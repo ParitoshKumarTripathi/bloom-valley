@@ -20,11 +20,11 @@ const scene = (G, W, season, night) => { const a = G.act, r = G.pl.ride; if (G.m
 async function boot() {
   let R; try { R = await Renderer.create(canvas, async n => { const r = await fetch(`src/render/shaders/${n}.wgsl`); if (!r.ok) throw new Error('shader ' + n); return r.text(); }); } catch (e) { console.error(e); ui.fail('The valley needs WebGPU', 'Open this page in an up-to-date Chrome or Edge with hardware acceleration switched on, then try again.'); return; }
   await breathe(); ui.status('Planting four seasons'); await breathe(); const W = buildWorld(); ui.status('Waking the villagers'); await breathe(); const kept = store.get(), saved = kept && (kept.v === 2 || kept.started) ? kept : null, G = new Game(W, saved); ui.status('Painting the fields'); await breathe();
-  R.load({ lib: W.lib, inst: W.inst, pack: W.lib.pack(), ground: paintGround(W), water: buildWater(W.T), outer: buildOuter(), heights: W.T.h, styles: STYLES, clouds: W.clouds }); ui.ready(G, !!saved, () => { store.clear(); location.reload(); });
+  await R.ready; R.load({ lib: W.lib, inst: W.inst, pack: W.lib.pack(), ground: paintGround(W), water: buildWater(W.T), outer: buildOuter(), heights: W.T.h, styles: STYLES, clouds: W.clouds, dynStart: G.dynStart }); ui.ready(G, !!saved, () => { store.clear(); location.reload(); });
 
-  // --- resolution follows the frame rate: never above ~2.1 MP, never below 55 % of that ---
-  let q = 1, ceil = 1, slow = 0, fast = 0; const size = () => { const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio || 1, Math.sqrt(2.1e6 / (w * h))) * q; R.resize(Math.round(w * d), Math.round(h * d)); };
-  const adapt = dt => { if (document.hidden || dt > .25 || V.fixed) return; if (dt > .0215) { slow += dt; fast = 0; } else { slow = Math.max(0, slow - dt * .7); fast += dt; } if (slow > .9 && q > .56) { ceil = q; q = Math.max(.55, q * .88); slow = 0; } else if (fast > 6 && q < Math.min(1, ceil * .96)) { q = Math.min(1, q * 1.07); fast = 0; } };
+  // --- the picture is up to ~2.1 MP; how much of it is drawn afresh each frame (45–85 % each way) follows the frame rate ---
+  let q = .75, ceil = .85, slow = 0, fast = 0; const size = () => { const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio || 1, Math.sqrt(2.1e6 / (w * h))); R.resize(Math.round(w * d), Math.round(h * d), V.q || q); };
+  const adapt = dt => { if (document.hidden || dt > .25 || V.fixed) return; if (dt > .0215) { slow += dt; fast = 0; } else { slow = Math.max(0, slow - dt * .7); fast += dt; } if (slow > .9 && q > .46) { ceil = q; q = Math.max(.45, q * .88); slow = 0; } else if (fast > 6 && q < Math.min(.85, ceil * .96)) { q = Math.min(.85, q * 1.07); fast = 0; } };
   const V = { fixed: false, shot: null }; let last = performance.now();
   const frame = (now, once) => {
     const dt = Math.min(.1, Math.max(.001, (now - last) / 1000)); adapt((now - last) / 1000); last = now; const inp = input.read();
@@ -37,6 +37,6 @@ async function boot() {
     if (V.shot) { const n = V.shot, c = V.pic ||= document.createElement('canvas'); V.shot = null; c.width = canvas.width; c.height = canvas.height; c.getContext('2d').drawImage(canvas, 0, 0); V.sent = new Promise(ok => c.toBlob(b => fetch('/__shot?name=' + n, { method: 'POST', body: b }).then(ok, ok), 'image/jpeg', .9)); } if (!once) requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame); setInterval(() => { if (G.story.i && G.mode === 'play') store.set(G.serialize()); }, 20000); addEventListener('pagehide', () => { if (G.story.i) store.set(G.serialize()); });
-  if (DEV) Object.assign(window, { W, G, R, V, ui, audio, input, frame, prof: async () => { await R.dev.queue.onSubmittedWorkDone(); return R.profile(() => frame(performance.now(), true)); }, shot: async name => { frame(performance.now(), true); await breathe(); V.shot = name; frame(performance.now(), true); await V.sent; }, sim: (s, o = {}) => { for (let i = 0; i < s * 30; i++) G.update(1 / 30, { mx: 0, my: 0, lx: 0, ly: 0, zoom: 0, ...o }); } });
+  if (DEV) Object.assign(window, { W, G, R, V, ui, audio, input, frame, prof: async () => { await R.dev.queue.onSubmittedWorkDone(); return R.profile(() => frame(performance.now(), true)); }, shot: async name => { for (let i = 0; i < 24; i++) frame(performance.now(), true); await breathe(); V.shot = name; frame(performance.now(), true); await V.sent; }, sim: (s, o = {}) => { for (let i = 0; i < s * 30; i++) G.update(1 / 30, { mx: 0, my: 0, lx: 0, ly: 0, zoom: 0, ...o }); } });
 }
 boot();

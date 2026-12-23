@@ -14,6 +14,9 @@ struct Frame {
   lens: vec4f,     // focus distance, dof strength, near, tan(fovy/2)
   misc: vec4f,     // aspect, ao strength, light count, saturation
   lights: array<vec4f, 16>,
+  prevVP: mat4x4f, // last frame's view, without its sub-pixel shift
+  jit: vec4f,      // sub-pixel shift (pixels), frame number, 1 = start over
+  out_: vec4f,     // size of the finished picture, first moving instance, -
 };
 struct Inst { ps: vec4f, sy: f32, param: f32, mesh: u32, flags: u32, q: vec2u, ca: u32, cb: u32 };
 struct Style { c: array<vec4f, 6>, k: vec4f, band: vec4f, bandC: array<vec4f, 2>, base: vec4f, pad: vec4f };
@@ -26,6 +29,16 @@ struct Style { c: array<vec4f, 6>, k: vec4f, band: vec4f, bandC: array<vec4f, 2>
 @group(0) @binding(5) var samp: sampler;
 @group(0) @binding(6) var noiseT: texture_2d<f32>;
 @group(0) @binding(7) var noiseS: sampler;
+@group(0) @binding(8) var<storage, read> prevI: array<Inst>;
+// made at start-up by bake.wgsl and leaves.wgsl
+@group(0) @binding(9) var surfC: texture_2d_array<f32>;
+@group(0) @binding(10) var surfN: texture_2d_array<f32>;
+@group(0) @binding(11) var leafC: texture_2d_array<f32>;
+@group(0) @binding(12) var leafN: texture_2d_array<f32>;
+@group(0) @binding(13) var rep: sampler;
+
+var<private> gPix: vec2f;   // the pixel being shaded, for noise that averages out over frames
+fn ign(k: f32) -> f32 { let p = gPix + 5.588238 * ((F.jit.z + k * 17.) % 64.); return fract(52.9829189 * fract(dot(p, vec2f(.06711056, .00583715)))); }
 
 fn lin(c: vec3f) -> vec3f { return pow(max(c, vec3f(0)), vec3f(2.2)); }
 fn hash1(p: vec3f) -> f32 { var q = fract(p * vec3f(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -45,7 +58,7 @@ fn bumpN(n: vec3f, px: vec3f, py: vec3f, hx: f32, hy: f32) -> vec3f { let r1 = c
 /** rounded pebbles: x height 0..1, y random per stone */
 fn pebbles(p: vec2f) -> vec2f { let i = floor(p); let f = fract(p); var d1 = 9.; var d2 = 9.; var id = 0.; for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let g = vec2f(f32(x), f32(y)); let h = hash2(i + g); let o = g + vec2f(h, fract(h * 57.31)) * .8 + .1 - f; let d = dot(o, o); if (d < d1) { d2 = d1; d1 = d; id = h; } else if (d < d2) { d2 = d; } } } return vec2f(clamp((sqrt(d2) - sqrt(d1)) * 2.2, 0., 1.), fract(id * 91.7)); }
 fn skyBase(d: vec3f) -> vec3f {
-  let h = clamp(d.y, 0., 1.); var c = mix(F.skyHor.rgb, F.skyTop.rgb, 1. - exp(-h * 4.6)); c = mix(c, F.skyTop.rgb * .62, smoothstep(.15, .95, h)); return c;
+  let h = clamp(d.y, 0., 1.); var c = mix(F.skyHor.rgb, F.skyTop.rgb, 1. - exp(-h * 2.9)); c = mix(c, F.skyTop.rgb * .66, smoothstep(.25, 1., h)); return c;
 }
 fn skyColor(d: vec3f) -> vec3f { let sd = max(dot(d, F.sunDir.xyz), 0.); return skyBase(d) + F.sunCol.rgb * (pow(sd, 900.) * 6. + pow(sd, 60.) * .10 + pow(sd, 8.) * .045); }
 fn applyFog(c: vec3f, wp: vec3f) -> vec3f {

@@ -116,7 +116,7 @@ export function buildWorld(progress = () => { }) {
   const AUTO = [
     [['tulip', [0xf59ab8, 0xffffff], G0(0x7fae3e)], ['lavender', [0xa98af0], 0x6f944a], ['tulip', [0xf6d63a], 0x7fae3e], ['cabbage', [0x9fce6a], 0x6a4a34], ['wheat', [0xc9d65a], 0x8fae3e], ['vine', [0x6cbf3c], 0x6a4a34]],
     [['lavender', [0x7a4fd8], 0x6a7a3e], ['wheat', [0xeccb4c], 0xc0a03c], ['sunflower', [0xffc51f], 0x5c5a26], ['poppy', [0xe8291f], 0x5f9136], ['vine', [0x4f9a36], 0x6a4a34], ['cabbage', [0x8fc66a], 0x5a4030]],
-    [['corn', [0xd9a43e], 0xa87c36], ['pumpkin', [0xf59a1c], 0x7d8a32], ['vine', [0xc92b2a], 0x5a3a2c], ['vine', [0xe08a2a], 0x5a3a2c], ['wheat', [0xdcae44], 0xb8923a], ['lavender', [0x7a4fc0], 0x7a5a3c]],
+    [['corn', [0xd9a43e], 0xa87c36], ['pumpkin', [0xc9620f], 0x7d8a32], ['vine', [0xc92b2a], 0x5a3a2c], ['vine', [0xe08a2a], 0x5a3a2c], ['wheat', [0xdcae44], 0xb8923a], ['lavender', [0x7a4fc0], 0x7a5a3c]],
     [['cabbage', [0x7f9fa0], 0xf0f2f8], ['corn', [0xeee2c0], 0xeceaf0], ['tulip', [0xf08c9a], 0xf0f0f6], ['lavender', [0xb8a4e4], 0xeeeef8], ['fir', [0x1f8a70], 0xf2f4fa], ['none', [], 0xf4f5fa]]];
   function G0(c) { return c; }
   let auto = 0;
@@ -134,6 +134,8 @@ export function buildWorld(progress = () => { }) {
   // ---- hand-placed trees, hedges, walls, straw ----
   progress('Growing the forests');
   const tree = (kind, x, z, c, s, snow = 0) => { const m = { round: 'tree_round', wide: 'tree_wide', tall: 'tree_tall' }[kind] || kind; put(m, x, z, { a: c, s, sy: s * rng.range(.92, 1.14), yaw: rng.range(0, TAU), snow, param: rng.next() }); mark(x, z, 1, OCC.TREE); col.add({ x, z, r: .3 * s }); };
+  for (let u = -16; u <= 16; u++) mark(BRIDGE.x + u * Math.cos(BRIDGE.yaw), BRIDGE.z - u * Math.sin(BRIDGE.yaw), 3.4, OCC.BUILD);   // nothing grows through the bridge
+  { const c = Math.cos(BRIDGE.yaw), s = Math.sin(BRIDGE.yaw); for (const e of [-1, 1]) for (const v of [-1.8, 1.8]) for (let u = 6.9; u < 11.9; u += 1.2) col.add({ x: BRIDGE.x + e * u * c + v * s, z: BRIDGE.z - e * u * s + v * c, hw: .6, hd: .16, c, s, top: bridgeY(u) + .6 }); }   // its parapets, where they meet the banks
   for (const [px, py, k, c, s] of L.TREES) { const [x, , z] = T.ref(px, py); if (at(x, z) & (OCC.WATER | OCC.BUILD)) continue; tree(k, x, z, c, s * (k === 'round' ? 1.1 : 1)); }
   const along = (px, step, fn) => { const w = px.map(q => { const r = T.ref(q[0], q[1]); return [r[0], r[2]]; }), pts = spline(w, step); pts.forEach((p, i) => { const q = pts[Math.min(i + 1, pts.length - 1)], o = pts[Math.max(i - 1, 0)]; fn(p[0], p[1], -Math.atan2(q[1] - o[1], q[0] - o[0])); }); };
   for (const [p, c, m, st] of L.HEDGES) along(p, st, (x, z) => { if (at(x, z) & (OCC.PATH | OCC.WATER | OCC.BUILD)) return; const sn = season(x, z)[3]; put(m, x, z, { a: mixHex(c, 0x8fbf3a, rng.next() * .3), s: rng.range(1, 1.5), yaw: rng.range(0, TAU), snow: sn * .6 }); mark(x, z, .5, OCC.TREE); });

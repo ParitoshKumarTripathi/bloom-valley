@@ -1,7 +1,7 @@
 // Village architecture. tint 1 = roof colour, tint 2 = wall colour.
-import { PAT } from '../../core/mesh.js';
+import { PAT, CARD } from '../../core/mesh.js';
 import { Rng } from '../../core/rng.js';
-import { TAU, PI, norm, add, mul } from '../../core/math.js';
+import { TAU, PI, norm, add, mul, lerp } from '../../core/math.js';
 import { trackPoint, DECK_Y, BRIDGE, bridgeY } from '../terrain.js';
 
 const OAK = 0x6d452b, OAKL = 0x8a5a36, STONE = 0xd9bf94, GREY = 0xb8ae9f;
@@ -11,31 +11,31 @@ function win(b, x, y, z, w = .62, h = .8, shutters = true) {
   b.paint(0xfdf6e6, PAT.NONE); b.box(x, y - .06, z, w + .16, h + .12, .1);
   b.paint(0x8fc1d8, PAT.GLASS, 0, { emi: 1 }); b.quad([x - w / 2, y, z + .056], [x + w / 2, y, z + .056], [x + w / 2, y + h, z + .056], [x - w / 2, y + h, z + .056], [0, 0, 1]);
   b.paint(0xfdf6e6); b.box(x, y, z + .05, .05, h, .04); b.box(x, y + h * .5 - .025, z + .05, w, .05, .04); b.box(x, y - .12, z + .04, w + .3, .08, .2);
-  if (shutters) { b.paint([.86, .86, .86], PAT.WOOD, 1); b.box(x - w / 2 - .2, y - .04, z + .02, .24, h + .08, .07); b.box(x + w / 2 + .2, y - .04, z + .02, .24, h + .08, .07); }
+  if (shutters) { b.paint([.86, .86, .86], PAT.PLANK, 1); b.box(x - w / 2 - .2, y - .04, z + .02, .24, h + .08, .07); b.box(x + w / 2 + .2, y - .04, z + .02, .24, h + .08, .07); }
 }
 function flowerbox(b, x, y, z, w = .7) {
   b.paint(OAKL, PAT.WOOD); b.box(x, y, z + .12, w, .16, .2); const r = new Rng(x * 91 + y * 17 | 0);
-  for (let i = 0; i < 9; i++) { b.paint(i % 3 ? 0x5a9a3c : 0x6fae48, PAT.LEAF); b.ball(x + (i / 8 - .5) * w, y + .19, z + .12 + r.range(-.05, .08), .08, 5, 3); b.paint(r.pick([0xff5d73, 0xffc53d, 0xffffff, 0xe56bd0])); b.ball(x + (i / 8 - .5) * w + .03, y + .27, z + .16 + r.range(-.05, .08), .045, 5, 3); }
+  const hue = r.pick([0xd8364e, 0xe86a92, 0xf2f0ea, 0xc05ab0, 0xe8a030]); b.paint(0x3a2a1e, PAT.SOIL); b.box(x, y + .155, z + .12, w - .06, .02, .15);
+  for (let i = 0; i < 7; i++) { const u = x + (i / 6 - .5) * (w - .1), k = r.range(.85, 1.1), t = r.range(-.5, .5); b.paint([.36 * k, .54 * k, .22 * k], PAT.LEAF, 0, { wind: .06 }); b.card([u, y + .15, z + .12], [t, .55, r.range(.5, 1.1)], [r.range(-.4, .4), .8, .6], .30, .28, [0, .6, .8], CARD.BIRCH, { droop: .5 }); b.paint(hue, PAT.LEAF, 0, { wind: .06 }); b.card([u + .02, y + .13, z + .12 + r.range(-.03, .05)], [t * .5, 1, r.range(.1, .5)], [r.range(-.5, .5), .2, 1], .30, .26, [0, .5, .85], CARD.BLOSSOM, { droop: .1 }); }
 }
 function door(b, x, z, h = 1.65, w = .95) {
   b.paint(GREY, PAT.STONE); b.box(x, -.25, z + .28, w + .5, .32, .6); b.box(x, -.4, z + .5, w + .8, .3, .8);
   b.paint(OAK, PAT.WOOD); b.box(x - w / 2 - .06, 0, z, .14, h + .1, .18); b.box(x + w / 2 + .06, 0, z, .14, h + .1, .18); b.box(x, h, z, w + .3, .16, .2);
-  b.paint([.8, .8, .8], PAT.WOOD, 1); b.box(x, .07, z, w, h - .07, .1); b.paint(0xf2c14b, PAT.METAL); b.ball(x + w * .33, h * .48, z + .08, .05, 6, 4);
+  b.paint([.8, .8, .8], PAT.PLANK, 1); b.box(x, .07, z, w, h - .07, .1); b.paint(0xf2c14b, PAT.METAL); b.ball(x + w * .33, h * .48, z + .08, .05, 6, 4);
   b.paint(0xffd98a, PAT.GLASS, 0, { emi: 1 }); b.quad([x - .2, h * .62, z + .06], [x + .2, h * .62, z + .06], [x + .2, h * .86, z + .06], [x - .2, h * .86, z + .06], [0, 0, 1]);
 }
 function lantern(b, x, y, z) { b.paint(0x3a3a40, PAT.METAL); b.beam([x, y + .3, z - .2], [x, y + .3, z], .04); b.box(x, y + .2, z, .2, .06, .2); b.paint(0xffd27a, PAT.GLOW, 0, { emi: 1 }); b.box(x, y, z, .14, .2, .14); }
 /** gabled roof along x: length L, half-depth D, rise R, with overlapping tile courses */
-function gable(b, L, D, R, y, { over = .42, courses = 7, end = .38, thick = .13 } = {}) {
-  const k = R / D, W = D + over;
-  for (const s of [1, -1]) for (let i = 0; i < courses; i++) {
-    const t0 = i / courses, t1 = (i + 1.18) / courses, za = W * (1 - t0) * s, zb = Math.max(0, W * (1 - t1)) * s, ya = y + R - Math.abs(za) * k, yb = y + R - Math.abs(zb) * k, n = norm([0, D, R * s]), l = L / 2 + end, m = [n[0] * thick, n[1] * thick, n[2] * thick];
-    const c = .9 + .1 * ((i * 37 % 5) / 4); b.paint([c, c, c], PAT.TILE, 1, { ao: .82 + .18 * t0 });
-    const up = .06, A = [-l, ya + thick, za + m[2]], B = [l, ya + thick, za + m[2]], C = [l, yb + thick - up, zb + m[2] * .3], Dd = [-l, yb + thick - up, zb + m[2] * .3];
-    b.quad(A, B, C, Dd, n); b.col = [.62, .62, .62]; b.quad([-l, ya, za], [l, ya, za], B, A, [0, 0, s]);
+function gable(b, L, D, R, y, { over = .42, end = .38, thick = .13 } = {}) {
+  const k = R / D, W = D + over, l = L / 2 + end, nx = Math.max(2, Math.round(l * 1.4)), sag = u => -.05 * (1 - (2 * u - 1) ** 2) * Math.min(1, L / 6) + .012 * Math.sin(u * 17 + L * 5);   // old roofs sag a little
+  for (const s of [1, -1]) {
+    const n = norm([0, D, R * s]), P = (i, t) => { const u = i / nx, z = W * (1 - t) * s; return [lerp(-l, l, u), y + R - Math.abs(z) * k + thick + sag(u) * (.4 + .6 * t), z]; }; b.paint([1, 1, 1], PAT.TILE, 1);
+    for (let i = 0; i < nx; i++) for (let j = 0; j < 2; j++) { b.ao = j ? 1 : .94; b.quad(P(i, j / 2), P(i + 1, j / 2), P(i + 1, (j + 1) / 2), P(i, (j + 1) / 2), n); }
+    b.paint([.45, .42, .40], PAT.TILE, 1); for (let i = 0; i < nx; i++) { const A = P(i, 0), B = P(i + 1, 0); b.quad([A[0], A[1] - .045, A[2]], [B[0], B[1] - .045, B[2]], B, A, [0, 0, s]); }
+    b.paint(OAK, PAT.WOOD, 0, { ao: .7 }); b.beam([-l, y + R - W * k + thick - .10, W * s - .03 * s], [l, y + R - W * k + thick - .10, W * s - .03 * s], .05, .14); for (const e of [-1, 1]) { b.beam([e * l, y + R + .01, 0], [e * l, y + R - W * k + .01, W * s], .07, .24); b.quad([e * l, y + R + thick, 0], [e * l, y + R - W * k + thick, W * s], [e * l, y + R - W * k, W * s], [e * l, y + R, 0], [e, 0, 0]); }
+    b.paint(OAK, PAT.WOOD, 0, { ao: .55 }); b.quad([-l, y + R - .02, 0], [l, y + R - .02, 0], [l, y + R - W * k - .02, W * s], [-l, y + R - W * k - .02, W * s], norm([0, -D, -R * s]));
   }
-  const l = L / 2 + end - .02;
-  for (const s of [1, -1]) { b.paint([.5, .5, .5], PAT.WOOD, 1); b.quad([-l, y + R - .02, 0], [l, y + R - .02, 0], [l, y + R - W * k - .02, W * s], [-l, y + R - W * k - .02, W * s], norm([0, -D, -R * s])); for (const e of [-1, 1]) { b.paint(OAK, PAT.WOOD); b.beam([e * l, y + R - .06, 0], [e * l, y + R - W * k - .06, W * s], .09, .22); } }
-  b.paint([.88, .88, .88], PAT.TILE, 1); b.beam([-l - .05, y + R + .1, 0], [l + .05, y + R + .1, 0], .26, .2);
+  const m = Math.max(3, Math.round(l * 2 / .36)); for (let i = 0; i < m; i++) { const a = lerp(-l, l, i / m), c = lerp(-l, l, (i + 1.08) / m), v = .86 + .2 * ((i * 37 % 11) / 10); b.paint([v, v, v], PAT.TILE, 1); b.tube([[a, y + R + thick - .035 + sag(i / m), 0], [c, y + R + thick - .02 + sag((i + 1) / m), 0]], [.115, .10], 8); }   // ridge tiles
 }
 function chimney(b, x, y, z, h) { b.paint(0xb9694a, PAT.BRICK); b.box(x, y, z, .62, h, .62); b.paint(GREY, PAT.STONE); b.box(x, y + h, z, .76, .14, .76); b.paint(0xc9714b); b.at(x, y + h + .14, z, q => q.lathe([[.17, 0], [.13, .32], [.09, .32]], 8)); }
 
@@ -49,7 +49,7 @@ function house(b, { w = 6.2, d = 4.6, h = 3, rise = 2.9, cross = 0, timber = tru
   if (timber) for (const e of [-1, 1]) {
     const x = e * (W + .02);
     T([x, h, -D], [x, h, D]); T([x, .3, 0], [x, h + rise - .2, 0]); T([x, h + rise * .45, -D * .52], [x, h + rise * .45, D * .52], .14); T([x, h, -D * .8], [x, h + rise * .45, -D * .1], .12); T([x, h, D * .8], [x, h + rise * .45, D * .1], .12); T([x, h * .5, -D], [x, h * .5, D], .13); T([x, .3, -D], [x, h * .5, -D * .5], .12); T([x, .3, D], [x, h * .5, D * .5], .12);
-    for (const s of [-1, 1]) { const z = s * (D + .02); T([-W, h - .08, z], [W, h - .08, z]); T([e * W, .3, z], [e * W, h, z], .2); if (two) T([-W, h * .52, z], [W, h * .52, z], .14); T([e * W * .98, h * .55, z], [e * W * .62, h - .1, z], .12); }
+    for (const s of [-1, 1]) { const z = s * (D + .02); T([-W, h - .2, z], [W, h - .2, z]); T([e * W, .3, z], [e * W, h, z], .2); if (two) T([-W, h * .52, z], [W, h * .52, z], .14); T([e * W * .98, h * .55, z], [e * W * .62, h - .1, z], .12); }
   }
   const y0 = two ? h * .56 : .95;
   for (const s of [0, PI]) b.at(0, 0, 0, { yaw: s }, q => {
@@ -67,7 +67,7 @@ function house(b, { w = 6.2, d = 4.6, h = 3, rise = 2.9, cross = 0, timber = tru
   if (dorm) for (const x of [-W * .45, W * .45]) b.at(x, h + rise * .22, D * .72, { yaw: -PI / 2 }, q => { q.paint(...wall); q.boxMM(-1.3, -.2, -.5, .1, .8, .5, 0, 'tb'); q.quad([.1, .8, -.5], [.1, .8, .5], [.1, 1.35, 0], [.1, 1.35, 0], [1, 0, 0]); q.at(-.5, 0, 0, z => gable(z, 1.2, .5, .55, .8, { courses: 3, over: .16, end: .16, thick: .08 })); q.at(0, 0, 0, { yaw: PI / 2 }, z => win(z, 0, .05, .1, .5, .6, false)); });
   chimney(b, -W * .55, h + rise * .35, -D * .35, rise * .95);
 }
-const crown = (b, r, h, n, y, courses = 8) => { for (let i = 0; i < courses; i++) { const t0 = i / courses, t1 = (i + 1.15) / courses, c = .9 + .1 * (i * 3 % 4) / 3; const R = t => r * Math.pow(1 - Math.min(1, t), .92) + .02; b.paint([c, c, c], PAT.TILE, 1, { ao: .85 + .15 * t0 }); b.lathe([[R(t0) * .97, y + t0 * h - .07], [R(t0) + .03, y + t0 * h], [R(t1), y + Math.min(1, t1) * h + .03]], n); } };
+const crown = (b, r, h, n, y, courses = 8) => { const p = [[r * .97, y - .07], [r + .03, y]]; for (let i = 1; i <= courses; i++) p.push([r * Math.pow(1 - i / courses, .92) + .02, y + i / courses * h]); b.paint([1, 1, 1], PAT.TILE, 1); b.lathe(p, n); };
 
 /** wall with an arched opening; f maps (along, up, across) → world-ish coordinates */
 function archWall(b, f, u0, u1, y0, y1, spring, rad, hw, { seg = 12, sides = true } = {}) {
@@ -79,7 +79,7 @@ function archWall(b, f, u0, u1, y0, y1, spring, rad, hw, { seg = 12, sides = tru
     face([[u0, spring], [mid - rad, spring], [mid - rad, y1], [u0, y1]], s); face([[mid + rad, spring], [u1, spring], [u1, y1], [mid + rad, y1]], s);
     for (let i = 0; i < seg; i++) face([[pts[i][0], pts[i][1]], [pts[i + 1][0], pts[i + 1][1]], [pts[i + 1][0], y1], [pts[i][0], y1]], s);
     // proud ring of voussoirs
-    const c0 = b.col; for (let i = 0; i < seg; i++) { const a0 = PI - PI * i / seg, a1 = PI - PI * (i + 1) / seg, R = rad + .62, o = s * (hw + .1), k = i % 2 ? 1.06 : .96; b.col = c0.map(c => c * k); const P = (a, r, w) => f(mid + Math.cos(a) * r, spring + Math.sin(a) * r, w); b.quad(P(a0, rad, o), P(a1, rad, o), P(a1, R, o), P(a0, R, o), fn(mid, s)); const up = f(mid + Math.cos(a0), spring + Math.sin(a0), 0), z = f(mid, spring, 0); b.quad(P(a0, R, o), P(a1, R, o), P(a1, R, s * hw), P(a0, R, s * hw), norm([up[0] - z[0], up[1] - z[1], up[2] - z[2]])); } b.col = c0;
+    const c0 = b.col; for (let i = 0; i < seg; i++) { const a0 = PI - PI * i / seg, a1 = PI - PI * (i + 1) / seg, R = rad + .62, o = s * (hw + .1), k = i % 2 ? 1.06 : .96; b.col = c0.map(c => c * k); const P = (a, r, w) => f(mid + Math.cos(a) * r, spring + Math.sin(a) * r, w); b.emi = 1.01 / 255; b.quad(P(a0, rad, o), P(a1, rad, o), P(a1, R, o), P(a0, R, o), fn(mid, s), true); b.emi = 0; const up = f(mid + Math.cos(a0), spring + Math.sin(a0), 0), z = f(mid, spring, 0); b.quad(P(a0, R, o), P(a1, R, o), P(a1, R, s * hw), P(a0, R, s * hw), norm([up[0] - z[0], up[1] - z[1], up[2] - z[2]])); } b.col = c0;
   }
   b.ao = .72; // intrados & jambs
   for (let i = 0; i < seg; i++) { const m = [(pts[i][0] + pts[i + 1][0]) / 2 - mid, (pts[i][1] + pts[i + 1][1]) / 2 - spring], z = f(mid, spring, 0), q = f(mid - m[0], spring - m[1], 0); b.quad(f(pts[i][0], pts[i][1], -hw), f(pts[i + 1][0], pts[i + 1][1], -hw), f(pts[i + 1][0], pts[i + 1][1], hw), f(pts[i][0], pts[i][1], hw), norm([q[0] - z[0], q[1] - z[1], q[2] - z[2]])); }
@@ -118,7 +118,7 @@ function viaduct(b) {
   }
 }
 function bridge(b) { // local space: x along the bridge, y absolute
-  const H = BRIDGE.half, W = BRIDGE.width, n = 24, S = o => b.paint(0xdcc49c, PAT.STONE, 0, o);
+  const H = BRIDGE.half, W = BRIDGE.width, E = BRIDGE.foot, n = 24, S = o => b.paint(0xdcc49c, PAT.STONE, 0, o);
   const yT = u => bridgeY(Math.max(-H, Math.min(H, u))), arches = [[-3.3, 3.1, -.6], [4.1, 2.2, -.5]];
   const under = u => { let y = -3; for (const [c, r, s] of arches) if (Math.abs(u - c) < r) y = Math.max(y, s + Math.sqrt(r * r - (u - c) ** 2)); return y; };
   const cuts = new Set(); for (let i = 0; i <= n; i++) cuts.add(-H + 2 * H * i / n); for (const [c, r] of arches) for (let i = 0; i <= 14; i++) cuts.add(c - r * Math.cos(PI * i / 14)); const us = [...cuts].sort((a, c) => a - c);
@@ -128,7 +128,8 @@ function bridge(b) { // local space: x along the bridge, y absolute
     S(); b.quad([a, ya, -W], [c, yc, -W], [c, yc, W], [a, ya, W], [0, 1, 0]); if (ua > -3 || uc > -3) { b.ao = .6; b.quad([a, ua, -W], [c, uc, -W], [c, uc, W], [a, ua, W], [0, -1, 0]); b.ao = 1; }
     for (const s of [-1, 1]) { S(); const z = s * (W - .12); b.quad([a, ya - .1, z + .2], [c, yc - .1, z + .2], [c, yc + .62, z + .2], [a, ya + .62, z + .2], [0, 0, 1]); b.quad([a, ya - .1, z - .2], [c, yc - .1, z - .2], [c, yc + .62, z - .2], [a, ya + .62, z - .2], [0, 0, -1]); b.quad([a, ya + .62, z - .26], [c, yc + .62, z - .26], [c, yc + .62, z + .26], [a, ya + .62, z + .26], [0, 1, 0]); }
   }
-  S(); for (const [c, r, sp] of arches) for (const s of [-1, 1]) for (let i = 0; i < 13; i++) { const a0 = PI * i / 13, a1 = PI * (i + 1) / 13, k = i % 2 ? 1.05 : .94; b.col = [.86 * k, .77 * k, .61 * k]; const P = (a, R) => [c + Math.cos(a) * R, sp + Math.sin(a) * R, s * (W + .08)]; b.quad(P(a0, r), P(a1, r), P(a1, r + .5), P(a0, r + .5), [0, 0, s]); }
+  for (const e of [-1, 1]) { S(); const a = e * H, c = e * (H + E), ya = yT(H), yc = bridgeY(H + E); b.quad([a, ya, -W], [c, yc, -W], [c, yc, W], [a, ya, W], [0, 1, 0]); for (const s of [-1, 1]) b.quad([a, -1, s * W], [c, -1, s * W], [c, yc, s * W], [a, ya, s * W], [0, 0, s]); }   // the road comes down to the lane
+  S(); for (const [c, r, sp] of arches) for (const s of [-1, 1]) for (let i = 0; i < 13; i++) { const a0 = PI * i / 13, a1 = PI * (i + 1) / 13, k = i % 2 ? 1.05 : .94; b.col = [.86 * k, .77 * k, .61 * k]; const P = (a, R) => [c + Math.cos(a) * R, sp + Math.sin(a) * R, s * (W + .08)]; b.emi = 1.01 / 255; b.quad(P(a0, r), P(a1, r), P(a1, r + .5), P(a0, r + .5), [0, 0, s], true); b.emi = 0; }
   S(); b.boxMM(.0, -3, -W - .7, 1.7, .5, W + .7, .3); for (const e of [-1, 1]) for (const s of [-1, 1]) { b.box(e * H, yT(H) - 1.5, s * (W - .1), .8, 2.5, .7); b.box(e * H, yT(H) + 1, s * (W - .1), .95, .16, .85); }
 }
 
@@ -138,9 +139,9 @@ FONT.A = '01101001111110011001'; FONT.B = '11101001111010011110';
 function write(b, text, k) { const w = text.length * 5 - 1; [...text].forEach((c, i) => { const g = FONT[c]; if (g) for (let r = 0; r < 5; r++) for (let x = 0; x < 4; x++) if (g[r * 4 + x] === '1') { let n = 1; while (x + n < 4 && g[r * 4 + x + n] === '1') n++; b.box((i * 5 + x + n / 2 - w / 2) * k, (4 - r) * k, 0, n * k, k, .006); x += n; } }); }
 
 export function addBuildings(lib) {
-  const H = (n, o) => lib.add('house_' + n, b => house(b, o), { max: 1100 });
+  const H = (n, o) => lib.add('house_' + n, b => house(b, o), { max: 1100, foliage: true });
   H('a', { cross: 1 }); H('b', { cross: -1, w: 5.6, d: 4.4, rise: 2.7, dorm: false }); H('c', { w: 4.9, d: 4.3, h: 4.4, two: true, rise: 2.9 }); H('d', { w: 7.4, d: 4.8, dorm: true }); H('e', { w: 5.6, d: 4.3, h: 4.2, two: true, brick: true, timber: false }); H('f', { w: 5.4, d: 4.4, timber: false });
-  lib.add('barn', b => { house(b, { w: 8, d: 5.4, h: 3.1, rise: 2.8, brick: false }); }, { max: 1100 });
+  lib.add('barn', b => { house(b, { w: 8, d: 5.4, h: 3.1, rise: 2.8, brick: false }); }, { max: 1100, foliage: true });
   lib.add('rotunda', b => { // red-roof village hall with stacked conical roofs
     b.paint(STONE, PAT.STONE); b.lathe([[4.6, -2], [4.5, .3], [4.1, .4], [4, 4.2]], 28); b.paint([.7, .7, .7], PAT.TILE, 1); b.lathe([[4, 4.05], [5.2, 3.7]], 28); crown(b, 5.2, 4.6, 28, 3.85, 9);
     for (let i = 0; i < 9; i++) b.at(0, 0, 0, { yaw: i / 9 * TAU }, q => { if (i) win(q, 0, 1.5, 4.03, .7, 1.1); else door(q, 0, 4.1, 2.2, 1.3); }); for (let i = 0; i < 4; i++) b.at(0, 5.1, 0, { yaw: i / 4 * TAU + .4 }, q => { q.paint(0xffffff, PAT.PLASTER, 2); q.boxMM(-.55, -.3, 2.2, .55, .7, 3.5, 0, 'tb'); q.tri([-.55, .7, 3.5], [.55, .7, 3.5], [0, 1.3, 3.5], [0, 0, 1]); q.at(0, 0, 2.7, { yaw: PI / 2 }, z => gable(z, 1.7, .55, .6, .7, { courses: 3, over: .18, end: .12, thick: .08 })); win(q, 0, -.05, 3.5, .5, .6, false); });
@@ -164,8 +165,8 @@ export function addBuildings(lib) {
 
   // ---- street furniture ----
   lib.add('lamp', b => { b.paint(0x2e3f3d, PAT.METAL); b.lathe([[.17, -.5], [.17, .15], [.08, .3], [.055, 2.3]], 8); b.box(0, 2.25, 0, .34, .06, .34); b.paint(0xffd27a, PAT.GLOW, 0, { emi: 1 }); b.box(0, 2.31, 0, .24, .34, .24, -.03); b.paint(0x2e3f3d, PAT.METAL); b.box(0, 2.65, 0, .4, .05, .4); b.at(0, 2.7, 0, q => q.lathe([[.2, 0], [.05, .2], [0, .3]], 6)); }, { max: 260 });
-  lib.add('fence', b => { b.paint([1, 1, 1], PAT.WOOD, 1); for (const x of [-1, 1]) b.box(x, -.3, 0, .13, 1.15, .13, .01); b.box(0, .28, 0, 2.05, .1, .06); b.box(0, .6, 0, 2.05, .1, .06); }, { max: 300 });
-  lib.add('picket', b => { b.paint(0xfffaf0, PAT.WOOD); for (let i = 0; i < 7; i++) { b.box(-.9 + i * .3, -.2, 0, .14, .82, .05); b.at(-.9 + i * .3, .62, 0, q => q.tri([-.07, 0, .025], [.07, 0, .025], [0, .1, .025], [0, 0, 1])); } b.box(0, .16, -.04, 2.05, .07, .05); b.box(0, .46, -.04, 2.05, .07, .05); }, { max: 200 });
+  lib.add('fence', b => { b.paint([1, 1, 1], PAT.PLANK, 1); for (const x of [-1, 1]) b.box(x, -.3, 0, .13, 1.15, .13, .01); b.box(0, .28, 0, 2.05, .1, .06); b.box(0, .6, 0, 2.05, .1, .06); }, { max: 300 });
+  lib.add('picket', b => { b.paint(0xfffaf0, PAT.PLANK); for (let i = 0; i < 7; i++) { b.box(-.9 + i * .3, -.2, 0, .14, .82, .05); b.at(-.9 + i * .3, .62, 0, q => q.tri([-.07, 0, .025], [.07, 0, .025], [0, .1, .025], [0, 0, 1])); } b.box(0, .16, -.04, 2.05, .07, .05); b.box(0, .46, -.04, 2.05, .07, .05); }, { max: 200 });
   lib.add('signpost', b => { b.paint(OAKL, PAT.WOOD); b.box(0, -.4, 0, .14, 2.6, .14); for (const [y, a, c] of [[1.75, .3, 0xffd6e4], [1.42, 1.9, 0xd9efb0], [1.09, 3.5, 0xffcb8a], [.76, 5, 0xe6f2ff]]) b.at(0, y, 0, { yaw: a }, q => { q.paint(c, PAT.WOOD); q.box(.55, 0, 0, .95, .24, .06); q.tri([1.02, 0, 0], [1.02, .24, 0], [1.2, .12, 0], [0, 0, 1]); q.tri([1.02, 0, -.03], [1.02, .24, -.03], [1.2, .12, 0], [0, 0, -1]); }); }, { max: 200 });
   lib.add('postbox', b => { b.paint([1, 1, 1], PAT.METAL, 1); b.lathe([[.3, -.2], [.3, .1], [.25, .14], [.25, 1.15], [.32, 1.18], [.32, 1.26], [.2, 1.4], [0, 1.45]], 16); b.paint(0x2a2a30); b.box(0, .95, .24, .26, .05, .03); b.paint(0xfff6e0); b.box(0, .55, .24, .22, .26, .02); }, { max: 220 });
   lib.add('bench', b => { b.paint(OAKL, PAT.WOOD); for (const z of [-.16, 0, .16]) b.box(0, .42, z, 1.6, .05, .13); for (const y of [.62, .82]) b.box(0, y, -.26, 1.6, .13, .04); b.paint(0x35403f, PAT.METAL); for (const x of [-.65, .65]) { b.box(x, 0, .16, .06, .43, .06); b.box(x, 0, -.24, .06, .95, .06); b.box(x, .38, -.03, .06, .05, .46); } }, { max: 180 });
@@ -174,5 +175,5 @@ export function addBuildings(lib) {
   lib.add('cart', b => { b.paint(OAKL, PAT.WOOD); b.box(0, .6, 0, 1.9, .1, 1.05); for (const z of [-.52, .52]) b.box(0, .7, z, 1.9, .35, .06); for (const s of [-.6, .6]) b.at(-.2, .5, s, { pitch: PI / 2 }, q => { q.paint(OAK, PAT.WOOD); q.lathe([[.4, -.05], [.5, -.05], [.5, .05], [.4, .05], [.4, -.05]], 16); for (let i = 0; i < 6; i++) q.at(0, 0, 0, { yaw: i / 6 * TAU }, z => z.box(.2, -.03, 0, .42, .06, .06)); }); b.paint(OAKL, PAT.WOOD); for (const z of [-.35, .35]) b.beam([.9, .65, z], [2.1, .5, z], .07); const r = new Rng(3); for (let i = 0; i < 12; i++) { b.paint(0xffffff, PAT.LEAF, 1); b.ball(r.range(-.8, .8), .95 + r.range(0, .1), r.range(-.38, .38), .2, 7, 5); } }, { max: 260 });
   lib.add('snowman', b => { b.paint(0xffffff); b.ball(0, .4, 0, .5, 14, 9); b.ball(0, 1.05, 0, .36, 12, 8); b.ball(0, 1.55, 0, .25, 12, 8); b.paint(0xf28a2c); b.at(0, 1.55, .22, { pitch: PI / 2 }, q => q.lathe([[.05, 0], [0, .3]], 7)); b.paint(0x23232a); for (const x of [-.09, .09]) b.ball(x, 1.63, .22, .03, 6, 4); for (const y of [.95, 1.12]) b.ball(0, y, .35, .035, 6, 4); b.at(0, 1.74, 0, q => q.lathe([[.34, 0], [.34, .04], [.2, .05], [.2, .32], [0, .32]], 14)); b.paint(0xd42a36, PAT.FLAG); b.at(0, 1.3, 0, q => q.lathe([[.24, 0], [.28, .07], [.22, .13]], 12)); b.box(.12, .95, .33, .13, .4, .05); b.paint(OAK); b.beam([.3, 1.1, 0], [.85, 1.45, .05], .04); b.beam([-.3, 1.1, 0], [-.85, 1.35, .05], .04); }, { max: 260 });
   lib.add('bunting', b => { const p = []; for (let i = 0; i <= 12; i++) { const t = i / 12; p.push([(t - .5) * 6, -Math.sin(t * PI) * .55, 0]); } b.paint(0xfff6e0); b.tube(p, .018, 4); for (let i = 0; i < 12; i++) { const a = p[i], c = p[i + 1], m = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2 - .34, 0]; b.paint([0xff6b81, 0xffd166, 0x4ecdc4, 0xfffaf0, 0x9b6bdf, 0xff9f43][i % 6], PAT.FLAG, 0, { wind: .1 }); b.tri(a, c, m, [0, 0, 1]); } }, { max: 200, shadow: false });
-  lib.add('campfire', b => { b.paint(OAK, PAT.WOOD); for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; b.beam([Math.cos(a) * .4, 0, Math.sin(a) * .4], [0, .4, 0], .11); } for (let i = 0; i < 9; i++) { const a = i / 9 * TAU; b.paint(0x9a938a); b.ball(Math.cos(a) * .62, .05, Math.sin(a) * .62, .14, 6, 4); } b.paint(0xffa033, PAT.GLOW, 0, { emi: 1, wind: .3 }); b.lathe([[.2, .05], [.24, .25], [.1, .6], [0, .85]], 7); }, { max: 220 });
+  lib.add('campfire', b => { b.paint(0x4a3a30, PAT.BARK); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; b.tube([[Math.cos(a) * .42, .04, Math.sin(a) * .42], [Math.cos(a) * -.05, .34, Math.sin(a) * -.05]], [.055, .04], 6); } b.paint(0x2a2320, PAT.SOIL); b.ball(0, -.02, 0, [.46, .09, .46], 12, 5); for (let i = 0; i < 11; i++) { const a = i / 11 * TAU, k = 1 + .22 * Math.sin(i * 2.3); b.paint(0x8d867e, PAT.ROCK); b.ball(Math.cos(a) * .62, .05, Math.sin(a) * .62, [.15 * k, .10 * k, .12 / k], 9, 6); } b.paint(0xff6a20, PAT.GLOW, 0, { emi: 1 }); for (let i = 0; i < 7; i++) b.ball(Math.cos(i * 2.4) * .16, .07, Math.sin(i * 2.4) * .16, .05, 5, 3); }, { max: 220 });
 }

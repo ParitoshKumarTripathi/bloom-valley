@@ -47,7 +47,7 @@ Progress is saved in the browser.
 | `src/render` | WebGPU renderer and WGSL shaders | WebGPU only |
 | `src/platform/web` | Canvas, input, interface, sound, saving | Yes |
 
-There are no libraries and no asset files: models, textures, music and sounds are all generated from code.
+There are no libraries and no asset files: models, textures, music and sounds are all generated from code. While the valley loads, `src/render/bake.js` has the graphics card paint every surface (stone, brick, bark, lawn, snow and so on, in `bake.wgsl`) and every leaf, needle and flower (`leaves.wgsl`). No photographs are used.
 
 `src/world/layout.js` places things in pixels of the reference picture (1768 × 998). To move a cottage, change its picture position. `src/game/story.js` holds every villager and their small talk, `src/game/quest.js` the main story, `src/game/economy.js` prices and shops, and `src/game/play/` one file per mini-game.
 
@@ -55,7 +55,7 @@ There are no libraries and no asset files: models, textures, music and sounds ar
 
 1. Everything in `core`, `world` and `game` is plain arithmetic on numbers and arrays, so it can be ported file by file. `Game.update(dt, input)` takes a plain struct; it hands back instance transforms, a camera, lights, particles and a queue of events.
 2. The WGSL shaders are meant to be reused with `wgpu`. Inline the `//!include` lines with a small preprocessor.
-3. `src/render/renderer.js` follows the same model as `wgpu`: compute culling, indirect draws in render bundles, three shadow cascades, then ambient occlusion, bloom and depth of field.
+3. `src/render/renderer.js` follows the same model as `wgpu`: compute culling, indirect draws in render bundles, three shadow cascades and a depth pass, then ambient occlusion, frames blended over time to sharpen a smaller picture, bloom, automatic exposure and depth of field.
 4. Only `src/platform/web` has to be rewritten: `winit` for the window and input, `cpal` for sound, and a UI crate for the panels.
 
 A cheap first step is to run the same files in a native window with a browser shell such as Tauri, which needs no port.
@@ -66,7 +66,7 @@ A cheap first step is to run the same files in a native window with a browser sh
 node tools/headless.mjs
 ```
 
-This plays the whole story without a browser: every key, every mini-game, shops, friends, garden, train, balloon, saving. It also checks that every bar of music adds up. `tools/tour.js` is a development helper that photographs places into `.shots/`.
+This plays the whole story without a browser: every key, every mini-game, shops, friends, garden, train, balloon, saving. It also checks that every bar of music adds up. `tools/tour.js` and `tools/looks.js` are development helpers that photograph places into `.shots/`; `looks.js` also times each drawing pass.
 
 Add `?sandbox` to the address to play with a separate save.
 

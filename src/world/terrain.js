@@ -21,8 +21,8 @@ const RIVER = [
   [-84, -119, 8.4, 5], [-60, -124, 8.2, 4], [-34, -122, 8, 4], [-8, -104, 7.8, 4], [12, -80, 7.5, 4], [19, -56, 7.2, 4.6], [18.5, -42, 7, 5],
   [17, -35.5, 2.5, 5.2], [12, -24, 2.2, 4.6], [4, -9, 2.0, 3.6], [0.2, 3, 1.9, 3.3], [-4, 13, 1.8, 4.2], [-15, 23, 1.7, 5.4], [-25, 31, 1.6, 6],
   [-27.5, 37, .45, 6.4], [-25, 44, .35, 6.4], [-17.5, 52, .3, 6.2], [-6, 63, .2, 6.4], [6, 75, .1, 6.8], [17, 94, .05, 6.6], [27, 116, 0, 7], [30, 128, 0, 7]];
-export const BRIDGE = { x: -18, z: 50.5, yaw: .1, half: 11.5, width: 1.9, y0: 1.7, rise: 2.5 };
-export const bridgeY = u => BRIDGE.y0 + BRIDGE.rise * (1 - (u / BRIDGE.half) ** 2);
+export const BRIDGE = { x: -18, z: 50.5, yaw: .1, half: 11.5, width: 1.9, y0: 1.7, rise: 2.5, foot: 3.4 };
+export const bridgeY = u => Math.abs(u) > BRIDGE.half ? BRIDGE.y0 - (Math.abs(u) - BRIDGE.half) * .24 : BRIDGE.y0 + BRIDGE.rise * (1 - (u / BRIDGE.half) ** 2);
 
 const baseHeight = (x, z) => {
   const back = Math.max(0, -z - 25);
