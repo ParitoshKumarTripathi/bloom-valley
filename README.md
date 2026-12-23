@@ -1,4 +1,8 @@
-# Bloom Valley
+<p align="center"><img src="docs/icon.svg" width="112" alt="Bloom Valley icon: a red and gold hot air balloon"></p>
+
+<h1 align="center">Bloom Valley</h1>
+
+<p align="center"><a href="https://paritoshkumartripathi.github.io/bloom-valley/"><img src="docs/map.jpg" alt="Map of Bloom Valley: spring, summer, autumn and winter side by side, joined by a stone viaduct with a train, under a sky of hot air balloons"></a></p>
 
 A cozy adventure in one small valley where it is spring, summer, autumn and winter at the same time. You are Pip, a small boy with a satchel. The Season Clock has stopped, Grandpa Alder is missing, and the clock's four keys are hidden across the four seasons. The card at the top left always says what to do next, and the arrow points the way.
 
