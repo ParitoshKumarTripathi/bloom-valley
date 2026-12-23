@@ -1,0 +1,19 @@
+// Coins, things and shops. Pure data plus a few rules.
+export const ITEMS = {
+  seed_tulip: { name: 'Tulip bulb', buy: 2, text: 'Opens in under a minute', kind: 'seed' }, seed_berry: { name: 'Strawberry plant', buy: 4, text: 'Quick, and good to sell', kind: 'seed' }, seed_sunflower: { name: 'Sunflower seed', buy: 6, text: 'Takes its time, stands up tall', kind: 'seed' }, seed_pumpkin: { name: 'Pumpkin seed', buy: 9, text: 'Slow, heavy, worth it', kind: 'seed' }, seed_starflower: { name: 'Starflower seed', buy: 16, text: 'Glows after dark', kind: 'seed', late: 1 },
+  tulip: { name: 'Tulips', sell: 5, kind: 'crop' }, berry: { name: 'Strawberries', sell: 9, kind: 'crop' }, sunflower: { name: 'Sunflowers', sell: 14, kind: 'crop' }, pumpkin: { name: 'Pumpkins', sell: 21, kind: 'crop' }, starflower: { name: 'Starflowers', sell: 38, kind: 'crop' },
+  apple: { name: 'Apples', sell: 2, kind: 'crop' }, minnow: { name: 'Minnow', sell: 3, kind: 'fish' }, trout: { name: 'River trout', sell: 8, kind: 'fish' }, carp: { name: 'Golden carp', sell: 22, kind: 'fish' }, boot: { name: 'Old boot', sell: 1, kind: 'fish' },
+  bun: { name: 'Blossom bun', buy: 3, text: 'Give one to a friend, or eat it and run faster for a while', kind: 'treat' }, picnic: { name: 'Picnic basket', buy: 10, text: 'Lay the rug anywhere and sit down together', kind: 'treat' },
+  ticket: { name: 'Train ticket', buy: 5, text: 'One ride on the Express', kind: 'travel' }, pass: { name: 'Season pass', buy: 40, text: 'Ride the Express for ever', kind: 'travel', once: 1 },
+  boots: { name: 'Swift boots', buy: 45, text: 'Run a good deal faster', kind: 'gear', once: 1 }, sail: { name: 'Red sail', buy: 40, text: 'Joss says it is faster. It is', kind: 'gear', once: 1 }, bigbasket: { name: 'Wide basket', buy: 30, text: 'Catches what you nearly missed', kind: 'gear', once: 1 }, goodrod: { name: 'Hazel rod', buy: 35, text: 'The big one bites sooner', kind: 'gear', once: 1 },
+  redcap: { name: 'Red cap', kind: 'wear', wear: { head: 'head_hero' }, once: 1 }, woolhat: { name: 'Wool hat', buy: 8, text: 'Bobble included', kind: 'wear', wear: { head: 'head_wool' }, once: 1 }, strawhat: { name: 'Straw hat', buy: 12, text: 'For serious gardeners', kind: 'wear', wear: { head: 'head_farmer' }, once: 1 }, bluecap: { name: 'Railway cap', buy: 14, text: 'Mr. Percy will salute', kind: 'wear', wear: { head: 'head_cap' }, once: 1 },
+  coat_teal: { name: 'Teal coat', kind: 'wear', wear: { shirt: 0x2f7680 }, once: 1 }, coat_red: { name: 'Poppy coat', buy: 18, text: 'Hard to lose in a wheat field', kind: 'wear', wear: { shirt: 0xa63a34 }, once: 1 }, coat_green: { name: 'Moss coat', buy: 18, text: 'Frogs approve', kind: 'wear', wear: { shirt: 0x4e7a3c }, once: 1 }, coat_gold: { name: 'Fair-day coat', buy: 60, text: 'Buttons like small suns', kind: 'wear', wear: { shirt: 0xc68f2c }, once: 1, late: 1 },
+};
+export const SHOPS = {
+  fern: { name: "Fern's seeds", sells: ['seed_tulip', 'seed_berry', 'seed_sunflower', 'seed_pumpkin', 'seed_starflower'] }, tilly: { name: "Tilly's bakery", sells: ['bun', 'picnic'] },
+  maple: { name: 'Honeycomb market', sells: ['woolhat', 'strawhat', 'bluecap', 'coat_red', 'coat_green', 'coat_gold', 'boots', 'bigbasket'], buys: ['crop', 'fish'] }, joss: { name: "Joss's boatshed", sells: ['sail'] }, tobias: { name: "Tobias's tackle", sells: ['goodrod'], buys: ['fish'] }, percy: { name: 'Ticket window', sells: ['ticket', 'pass'] }, greta: { name: 'Ticket window', sells: ['ticket', 'pass'] },
+};
+/** seconds to grow, once watered */
+export const CROPS = { tulip: { t: 24, name: 'Tulips' }, berry: { t: 45, name: 'Strawberries' }, sunflower: { t: 80, name: 'Sunflowers' }, pumpkin: { t: 130, name: 'Pumpkins' }, starflower: { t: 180, name: 'Starflowers' } };
+/** coins for a finished game, by medal: 0 tried, 1 bronze, 2 silver, 3 gold */
+export const PRIZE = [2, 8, 16, 28], MEDAL = ['', 'Bronze', 'Silver', 'Gold'];

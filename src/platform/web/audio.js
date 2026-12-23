@@ -1,0 +1,67 @@
+// Everything you hear. Music: a scene name picks a playlist, orchestra.js arranges the piece, band.js plays it. Effects are synthesised here; no samples.
+import { SCORE, PLAYLIST } from '../../game/score.js';
+import { perform } from '../../game/orchestra.js';
+import { Band, hall, air, hz } from './band.js';
+const CALM = ['spring', 'summer', 'autumn', 'winter', 'night', 'garden'];
+export class Audio {
+  constructor() { this.on = true;  this.vol = { music: .8, sfx: .8 }; this.want = 'title'; this.since = 0; this.nextAt = 0; this.past = []; this.takes = {}; this.onTune = null; }
+  wire(c) {
+    const master = c.createGain(), comp = c.createDynamicsCompressor(); comp.threshold.value = -12; comp.ratio.value = 3; comp.attack.value = .01; comp.release.value = .25; master.connect(comp).connect(c.destination); const rev = c.createConvolver(); rev.buffer = hall(c); const rg = c.createGain(); rg.gain.value = .5; rev.connect(rg).connect(master); return { master, rev, air: air(c) };
+  }
+  start() {
+    if (this.c) { if (!document.hidden) this.c.resume(); return; } const c = this.c = new AudioContext(), w = this.wire(c); this.master = w.master; this.rev = w.rev; this.noise = w.air; this.master.gain.value = this.on ? 1 : 0;
+    this.music = c.createGain(); this.music.gain.value = this.vol.music; this.music.connect(this.master); this.mwet = c.createGain(); this.mwet.gain.value = this.vol.music; this.mwet.connect(this.rev); this.sfx = c.createGain(); this.sfx.gain.value = this.vol.sfx; this.sfx.connect(this.master); this.swet = c.createGain(); this.swet.gain.value = .5 * this.vol.sfx; this.swet.connect(this.rev); this.kit = new Band(c, this.sfx, this.swet, this.noise);
+    const amb = (type, f, q) => { const s = c.createBufferSource(); s.buffer = this.noise; s.loop = true; const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(fl).connect(g).connect(this.sfx); s.start(); return g; }; this.wind = amb('lowpass', 380, .3); this.water = amb('bandpass', 900, .5); this.roll = amb('lowpass', 140, 1); this.burner = amb('bandpass', 420, .7);
+    this.nextAt = c.currentTime + .5; this.first = true; this.timer = setInterval(() => this.tick(), 90); document.addEventListener('visibilitychange', () => document.hidden ? c.suspend() : c.resume());
+  }
+  toggle() { this.on = !this.on; if (this.c) this.master.gain.setTargetAtTime(this.on ? 1 : 0, this.c.currentTime, .08); return this.on; }
+  level(k, v) { this.vol[k] = v; if (!this.c) return; const t = this.c.currentTime, s = (g, x) => g.gain.setTargetAtTime(x, t, .05); if (k === 'music') { s(this.music, v); s(this.mwet, v); } else { s(this.sfx, v); s(this.swet, v * .5); } }
+  // ---- music ----
+  loud(key) { return 1.8 * (SCORE[key].vol || 1); }
+  /** tell the band where we are: a key of PLAYLIST */
+  scene(name) { if (name === this.want) return; this.want = name; this.since = this.c?.currentTime || 0; }
+  choose() { if (this.first) { this.first = false; return 'overture'; } const L = PLAYLIST[this.want] || PLAYLIST.spring, old = this.past.slice(-Math.min(3, L.length - 1) || this.past.length), P = L.filter(k => !old.includes(k)), F = P.length ? P : L; return F[Math.random() * F.length | 0]; }
+  begin(key, at) { const take = this.takes[key] = (this.takes[key] ?? -1) + 1, c = this.c, g = c.createGain(), w = c.createGain(); g.connect(this.music); w.connect(this.mwet); g.gain.value = w.gain.value = this.loud(key); this.past.push(key); if (this.past.length > 6) this.past.shift(); this.cur = { ...perform(key, take), at, i: 0, g, w, band: new Band(c, g, w, this.noise) }; this.onTune?.(this.cur); }
+  leave(end, d = 1.8) { const k = this.cur, v = this.loud(k.key); k.end = end; for (const g of [k.g.gain, k.w.gain]) { g.setValueAtTime(v, Math.max(this.c.currentTime, end - d)); g.linearRampToValueAtTime(0, end); } }
+  skip() { if (this.cur && !this.cur.end) { this.leave(this.c.currentTime + .7, .6); this.cur.soon = 1; } else this.nextAt = 0; }
+  tick() {
+    const c = this.c, k = this.cur, now = c.currentTime; if (c.state !== 'running') return; if (!k) { if (now >= this.nextAt) this.begin(this.choose(), now + .15); return; }
+    while (k.i < k.notes.length) { const n = k.notes[k.i], t = k.at + n.t; if (t > now + .35) break; k.i++; if (t > now - .06 && !(k.end && t > k.end)) k.band.note(n.v, n.m, Math.max(now, t), n.d, n.g); }
+    const calm = CALM.includes(this.want); if (!k.end && !PLAYLIST[this.want]?.includes(k.key) && now - this.since > (calm ? 7 : .6)) { const cut = k.cuts.map(s => s + k.at).find(s => s > now + .5), far = calm ? 9 : 3; this.leave(cut && cut < now + far ? cut + .15 : now + 2.2); k.soon = 1; }
+    if (now > (k.end || k.at + k.secs)) { const old = k; setTimeout(() => { old.g.disconnect(); old.w.disconnect(); }, 4000); this.cur = null; this.nextAt = now + (k.soon ? .4 : calm ? 2 + Math.random() * 5 : 1); }
+  }
+  /** development: play a whole piece into memory and report on it */
+  async bounce(key, take = 0, only) { const p = perform(key, take), c = new OfflineAudioContext(2, 44100 * (p.secs + 1.5) | 0, 44100), w = this.wire(c), g = c.createGain(); g.gain.value = this.loud(key) * this.vol.music; g.connect(w.master); const x = c.createGain(); x.gain.value = g.gain.value; x.connect(w.rev); const b = new Band(c, g, x, w.air); let i = 0; const feed = to => { while (i < p.notes.length && p.notes[i].t + .05 < to) { const n = p.notes[i++]; if (!only || only.includes(n.v)) b.note(n.v, n.m, n.t + .05, n.d, n.g); } }; feed(1); for (let s = 1; s < p.secs; s++) c.suspend(s - .1).then(() => { feed(s + 1); c.resume(); }); return c.startRendering(); }
+  // ---- effects ----
+  env(g, t, a, peak, d, end) { g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(Math.max(.0001, end), t + a + d); }
+  osc(type, f, t, dur, out, det = 0) { const o = this.c.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = det; o.connect(out); o.start(t); o.stop(t + dur); return o; }
+  gain(out) { const g = this.c.createGain(); g.connect(out); return g; }
+  lp(out, f) { const l = this.c.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = f; l.connect(out); return l; }
+  puff(t, d, f, a, out = this.sfx, type = 'bandpass', q = 1) { const s = this.c.createBufferSource(); s.buffer = this.noise; const fl = this.c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = this.c.createGain(); this.env(g, t, .006, a, d, .0002); s.connect(fl).connect(g).connect(out); s.start(t, Math.random()); s.stop(t + d + .05); return fl; }
+  tone(type, f0, f1, t, d, a, out = this.sfx) { const g = this.gain(out); this.env(g, t, .012, a, d, .0002); const o = this.osc(type, f0, t, d + .05, g); o.frequency.exponentialRampToValueAtTime(f1, t + d); return o; }
+  event(e) {
+    if (!this.c || !this.on || this.c.state !== 'running') return; const t = this.c.currentTime + .005, far = e.d ? Math.min(1, 18 / e.d) : 1, wet = this.swet, R = Math.random, K = (v, m, s = 0, g = .8, d = .3) => this.kit.note(v, m, t + s, d, g), arp = (ns, s = .09, v = 'celesta', g = .8) => ns.forEach((m, i) => K(v, m, i * s, g)), P = (d, f, a, s = 0, ty = 'bandpass', q = 1) => this.puff(t + s, d, f, a, this.sfx, ty, q), up = i => 76 + [0, 2, 4, 7, 9, 12, 14, 16, 19, 21][Math.min(9, i || 0)];
+    switch (e.n) {
+      case 'step': { const [f, a, d] = { grass: [900, .05, .07], path: [1500, .07, .05], stone: [2100, .07, .04], snow: [3200, .08, .12] }[e.on]; P(d, f * (.85 + R() * .3), a); break; }
+      case 'splash': P(.5, 1200, .35); P(.7, 500, .25, .05); break; case 'plop': this.tone('sine', 320, 760, t, .09, .14); P(.18, 1300, .12, .03); break; case 'row': P(.42, 620, .2 * e.v, 0, 'bandpass', .7); P(.3, 1700, .1 * e.v, .12); if (e.v > .8) this.tone('triangle', 130, 96, t, .1, .06, this.lp(this.sfx, 600)); break; case 'pour': for (let i = 0; i < 7; i++) P(.16, 1500 + R() * 1600, .07, i * .11); break;
+      case 'hop': this.tone('sine', 260, 420, t, .12, .05); break; case 'land': P(.12, 300, .2); break; case 'thud': P(.16, 190, .5, 0, 'lowpass'); this.tone('sine', 130, 62, t, .16, .2); break; case 'throw': { const f = P(.26, 700, .16, 0, 'bandpass', 1.4); f.frequency.linearRampToValueAtTime(2100, t + .2); break; } case 'poof': P(.3, 2600, .2); P(.2, 700, .18); K('bell', up(e.i), .03, .5); break; case 'dig': for (const s of [0, .17]) { P(.13, 520, .3, s, 'lowpass'); P(.08, 2600, .06, s + .02); } break;
+      case 'chat': for (let i = 0; i < 4; i++) this.tone('triangle', (330 + R() * 190) * e.pitch, (300 + R() * 190) * e.pitch, t + i * .085, .07, .06); break; case 'munch': for (const s of [0, .16, .33]) P(.08, 1500 + R() * 600, .16, s, 'bandpass', 2); break;
+      case 'tick': K('wood', 0, 0, 1.4); break; case 'go': K('wood', 12, 0, 1.4); arp([79, 83, 86], .05); break; case 'click': K('wood', 7, 0, .5); break; case 'no': this.tone('triangle', 210, 160, t, .14, .09); this.tone('triangle', 165, 120, t + .13, .2, .09); break; case 'shop': K('bell', 88, 0, .8); K('bell', 92, .11, .7); break;
+      case 'coin': K('bell', up(e.i) + 7, 0, .75); K('bell', up(e.i) + 12, .055, .6); break; case 'coins': for (let i = 0; i < 5; i++) K('bell', up(i) + 7 + (R() * 2 | 0), i * .05 + R() * .02, .5); break; case 'catch': K('musicbox', up(e.i), 0, .9); P(.06, 900, .12); break; case 'gold': arp([84, 88, 91, 96], .06, 'bell'); break; case 'ouch': this.tone('sawtooth', 420, 170, t, .22, .09, this.lp(this.sfx, 1300)); break;
+      case 'bite': K('wood', 9, 0, 1); K('wood', 9, .1, 1); P(.14, 1300, .16); break; case 'reel': for (let i = 0; i < 3; i++) K('wood', 16, i * .045, .35); break; case 'snap': P(.05, 3200, .4); this.tone('triangle', 900, 180, t, .1, .1); break;
+      case 'collect': arp([76, 79, 83].map(n => n + (e.i || 1))); break; case 'quest': arp([67, 71, 74, 79], .1, 'harp', .9); break; case 'ribbon': arp([62, 66, 69, 74, 78, 81, 86], .1, 'harp', .9); K('bell', 86, .72, .5); break; case 'spot': if (far > .15) arp([81, 86], .1, 'celesta', .8 * far); break; case 'heart': arp([72, 76, 79, 84], .12, 'musicbox', .9); break;
+      case 'win': { const n = e.i || 1; [60, 64, 67].forEach(m => K('horn', m, 0, .55, .16)); [60, 64, 67].forEach(m => K('horn', m, .2, .55, .16)); [64, 67, 72].forEach(m => K('horn', m, .4, .7, .8)); arp([72, 76, 79, 84, 88, 91].slice(0, 3 + n), .07, 'bell', .6); if (n > 2) K('timp', 48, .4, .8); break; } case 'aww': K('clarinet', 67, 0, .8, .22); K('clarinet', 63, .26, .8, .22); K('clarinet', 60, .52, .8, .55); break;
+      case 'chapter': [[55, 0], [62, .02], [67, .04], [71, .06], [74, .08], [79, .1]].forEach(([m, s]) => K('harp', m, s, .9)); [62, 67, 71].forEach(m => K('strings', m, .1, .8, 2)); [74, 79, 83].forEach((m, i) => K('celesta', m, .5 + i * .16, .8)); break; case 'key': arp([67, 71, 74, 79, 83, 86, 91], .08, 'bell', .7); [55, 62, 67].forEach(m => K('horn', m, .3, .7, 1.5)); K('timp', 43, .3, .8); break;
+      case 'clockwork': for (let i = 0; i < 18; i++) K('wood', i % 2 ? 2 : 7, i * .15, .7); arp([60, 64, 67, 72, 76, 79, 84, 88], .3, 'musicbox', .7); break; case 'bell': { const v = Math.max(.12, e.d ? Math.min(1, 40 / e.d) : 1) * (e.v ?? 1); for (const [r, a, d] of [[1, .16, 4.5], [2, .1, 3], [2.4, .08, 2.2], [3, .05, 1.6], [4.2, .035, 1], [.5, .1, 5]]) { const g = this.gain(this.sfx); g.connect(wet); this.env(g, t, .004, a * v, d, .0002); this.osc('sine', 294 * r, t, d + .1, g); } break; }
+      case 'door': this.puff(t, .16, 420, .3, this.sfx, 'lowpass'); this.tone('square', 150, 90, t, .08, .04); break; case 'chuff': this.puff(t, .24, 260 + e.v * 40, .34 * far * (e.v > .4 ? 1 : .3), this.sfx, 'lowpass'); this.puff(t + .02, .18, 2400, .05 * far); break; case 'steam': this.puff(t, 1.6, 3600, .16 * far, this.sfx, 'highpass'); break;
+      case 'horn': for (const o of [0, .34]) for (const m of [62, 66, 69]) { const g = this.gain(this.sfx); g.connect(wet); this.env(g, t + o, .05, .055 * Math.max(far, .12), o ? .9 : .22, .0003); this.osc('triangle', hz(m), t + o, 1.1, g, R() * 14); this.osc('sawtooth', hz(m), t + o, 1.1, this.lp(g, 1300), 6); } break;
+      case 'whistle': this.tone('sine', 1150, 1900, t, .22, .09); this.tone('sine', 1900, 1250, t + .28, .34, .09); break; case 'meow': { const o = this.tone('sawtooth', 560, 430, t, .42, .05, this.lp(this.sfx, 1500)); o.frequency.setValueAtTime(560, t); o.frequency.linearRampToValueAtTime(820, t + .14); break; }
+      case 'woof': for (const d of [0, .2]) this.tone('sawtooth', 330, 150, t + d, .1, .12, this.lp(this.sfx, 1100)); break; case 'firework': this.puff(t, .9, 180, .5, this.sfx, 'lowpass'); this.puff(t + .12, 1.3, 4200, .07, wet, 'highpass'); break;
+    }
+  }
+  /** continuous ambience: {water 0..1, wind 0..1, roll 0..1, burn 0..1, night 0..1, season} */
+  ambient(a, dt) {
+    if (!this.c) return; const t = this.c.currentTime, s = (g, v) => g.gain.setTargetAtTime(v, t, .35); s(this.wind, .05 + a.wind * .12); s(this.water, a.water * .11); s(this.roll, a.roll * .5); s(this.burner, a.burn * .22);
+    this.bird = (this.bird ?? 2) - dt; if (this.bird < 0) { this.bird = 1.2 + Math.random() * 5; if (a.night > .6) { for (let i = 0; i < 5; i++) this.tone('sine', 4300, 4350, t + i * .055, .03, .008); this.bird *= .4; } else if (a.season !== 'winter') { const f = 2300 + Math.random() * 1700, n = 2 + Math.random() * 4 | 0; for (let i = 0; i < n; i++) this.tone('sine', f * (1 + Math.random() * .25), f * (.8 + Math.random() * .4), t + i * .11, .07, .011); } }
+  }
+}

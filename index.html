@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bloom Valley</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2a11 11 0 0 1 11 11c0 6-6 10-8 13h-6C11 23 5 19 5 13A11 11 0 0 1 16 2' fill='%23e4572e'/><path d='M16 2c4 3 5 7 5 11s-2 9-3 13h-4c-1-4-3-9-3-13s1-8 5-11' fill='%23f6c445'/><rect x='13' y='27' width='6' height='4' rx='1' fill='%238a5a33'/></svg>">
+<link rel="stylesheet" href="style.css">
+<script>if (location.hostname === 'localhost') new EventSource('/__live').onmessage = () => location.reload(); // dev server only; kept here so it survives a broken script</script>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Bloom Valley"></canvas>
+<div id="ui"></div>
+<script type="module" src="src/platform/web/main.js"></script>
+</body>
+</html>
