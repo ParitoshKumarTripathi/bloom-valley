@@ -1,16 +1,16 @@
-// Procedural mesh builder → flat vertex/index arrays (28-byte vertices). No GPU API here.
+// Procedural mesh builder → flat vertex/index arrays (40-byte vertices). No GPU API here.
 import { cross, sub, norm, add, mul, qRot, qMul, qIdent, qYaw, qPitch, qRoll, rgb, TAU, PI, clamp } from './math.js';
 
 /** Surface patterns, evaluated in the fragment shader (keep in sync with common.wgsl) */
 export const PAT = { NONE: 0, STONE: 1, TILE: 2, WOOD: 3, LEAF: 4, BALLOON: 5, GLASS: 6, CLOUD: 7, PLASTER: 8, FUR: 9, METAL: 10, SPOTS: 11, WICKER: 12, BRICK: 13, FLAG: 14, GLOW: 15, SKIN: 16, EYE: 17, HAIR: 18, CLOTH: 19, LEATHER: 20, KNIT: 21, STRAW: 22, GOLD: 23, SOIL: 24, PETAL: 25, SCALE: 26, ROCK: 27, BARK: 28, PLANK: 29 };
-export const VERTEX_BYTES = 28;
+export const VERTEX_BYTES = 40;
 /** pictures on the plant cards (render/shaders/leaves.wgsl) */
 export const CARD = { MAPLE: 0, BEECH: 1, BIRCH: 2, BLOSSOM: 3, SPRUCE: 4, CLUMP: 5, BLOOMCLUMP: 6, GRASS: 7, WHEAT: 8, LAVENDER: 9, TULIP: 10, DAISY: 11 };
 const GRAINY = new Set([PAT.WOOD, PAT.PLANK, PAT.BARK]);
 
 export class MeshBuilder {
   constructor() {
-    this.p = []; this.n = []; this.c = []; this.m = []; this.i = []; this.t = []; this.uvf = null;
+    this.p = []; this.n = []; this.c = []; this.m = []; this.i = []; this.t = []; this.g = []; this.h = []; this.bend = null; this.parts = []; this.rank = -1; this.pin = null; this.uvf = null;
     this.col = [1, 1, 1]; this.tint = 0; this.pat = 0; this.ao = 1; this.emi = 0; this.wind = 0; this.snowMask = 1;
     this.stack = []; this.T = [0, 0, 0]; this.Q = qIdent(); this.S = [1, 1, 1];
   }
@@ -37,6 +37,8 @@ export class MeshBuilder {
     const S = this.S;
     const w = add(this.T, qRot(this.Q, [p[0] * S[0], p[1] * S[1], p[2] * S[2]]));
     const m = norm(qRot(this.Q, [n[0] / S[0], n[1] / S[1], n[2] / S[2]]));
+    if (this.bend) this.h.push(...qRot(this.Q, [this.bend[0] * S[0], this.bend[1] * S[1], this.bend[2] * S[2]])); else this.h.push(0, 0, 0);
+    if (this.rank < 0) this.g.push(0, 0, 0, -1); else { const o = this.pin(p), g = add(this.T, qRot(this.Q, [o[0] * S[0], o[1] * S[1], o[2] * S[2]])); this.g.push(g[0] - w[0], g[1] - w[1], g[2] - w[2], this.rank); }
     this.p.push(w[0], w[1], w[2]); this.n.push(m[0], m[1], m[2], this.wind);
     this.c.push(this.col[0], this.col[1], this.col[2], clamp(this.ao * ao));
     uv = uv || (this.uvf ? this.uvf(p) : [p[0] + p[2], p[1]]); this.t.push(uv[0], uv[1]);
@@ -113,11 +115,13 @@ export class MeshBuilder {
     for (let k = 0; k < N - 1; k++) for (let i = 0; i < seg; i++) { const j = i + 1, a = base + k * S1; this.i.push(a + i, a + j, a + S1 + j, a + i, a + S1 + j, a + S1 + i); }
     return this;
   }
+  /** A part that may be left out. rank 0..1: parts of high rank go first as the thing gets farther away. pin(p) = where point p shrinks to; plant cards that stay grow away from there to fill the gaps. */
+  part(rank, pin, fn) { const i0 = this.i.length, was = [this.rank, this.pin]; this.rank = Math.min(rank, .9999); this.pin = typeof pin === 'function' ? pin : () => pin; this.flat = null; fn(this); this.parts.push({ rank: this.rank, i0, i1: this.i.length, flat: this.flat }); this.flat = null; [this.rank, this.pin] = was; return this; }
   /** a plant card: foot at p, growing along a (length L, width W), its face towards f; n = the way the whole plant faces there */
   card(p, a, f, L, W, n, pic, { droop = .14, seg = 2, wind = this.wind } = {}) {
     a = norm(a); const r = norm(cross(a, f)), F = cross(r, a), o = this.p.length / 3, keep = [this.emi, this.wind, this.pat]; this.pat = PAT.LEAF; this.emi = (pic + 1.01) / 255;
-    for (let i = 0; i <= seg; i++) { const t = i / seg, c = add(p, add(mul(a, L * t), mul(F, L * droop * (t - 1.7 * t * t)))); this.wind = wind * (.35 + t); for (const s of [-1, 1]) this.v(add(c, mul(r, s * W / 2)), norm(add(n, mul(r, s * .22))), 1, [s < 0 ? 0 : 1, 1 - t]); }
-    for (let i = 0; i < seg; i++) { const q = o + i * 2; this.i.push(q, q + 1, q + 3, q, q + 3, q + 2); } [this.emi, this.wind, this.pat] = keep; return this;
+    for (let i = 0; i <= seg; i++) { const t = i / seg, c = add(p, add(mul(a, L * t), mul(F, L * droop * (t - 1.7 * t * t)))); this.wind = wind * (.35 + t); this.bend = i && i < seg ? mul(F, L * droop * (-.7 * t - (t - 1.7 * t * t))) : null; for (const s of [-1, 1]) this.v(add(c, mul(r, s * W / 2)), norm(add(n, mul(r, s * .22))), 1, [s < 0 ? 0 : 1, 1 - t]); }
+    for (let i = 0; i < seg; i++) { const q = o + i * 2; this.i.push(q, q + 1, q + 3, q, q + 3, q + 2); } { const e = o + seg * 2; this.flat = [o, o + 1, e + 1, o, e + 1, e]; } [this.emi, this.wind, this.pat] = keep; return this;
   }
   bounds() {
     let y0 = 1e9, y1 = -1e9; const p = this.p;
@@ -128,11 +132,28 @@ export class MeshBuilder {
   }
 }
 
-/** Collects meshes (each with up to 3 LODs) into shared buffers. */
+/** order in which cards are kept: any share of them is spread evenly over the whole plant (van der Corput) */
+export const vdc = i => { let f = .5, r = 0; for (i = Math.round(i); i; i >>= 1, f /= 2) if (i & 1) r += f; return r; };
+/** how much of a plant is drawn at a distance: all of it up to `full`, then thinner and thinner. The same rule is in cull.wgsl. Over 1 = nothing is being left out yet. */
+export const keepAt = (n, d) => clamp(Math.pow(n.full / Math.max(d, .01), n.pow), n.least, 1.45);
+
+/** Collects meshes into shared buffers. There are two ways to be cheaper from afar:
+ *  add(name, [near, far, ...])  – separate models, faded into each other round the distances d
+ *  grow(name, { plant, solid }) – one plant whose parts shrink away one by one, so that it never changes shape */
 export class MeshLibrary {
   constructor() { this.meshes = []; this.byName = {}; this.verts = 0; this.inds = 0; this.parts = []; }
-  /** lods: array of builder callbacks; opts {d:[d0,d1], max, shadow, foliage} */
-  add(name, lods, { d = [], max = 1e9, shadow = true, foliage = false } = {}) {
+  /** plant(b) builds the ranked parts; solid[l](b) what else is drawn between the distances d[l - 1] and d[l]; cards straighten out on the way to d[flat - 1] and are single quads from there on */
+  grow(name, { plant, solid = [], d, full, pow = 1.15, least, swell = .33, flat = 1, max, soft, shadow = true }) {
+    const b = new MeshBuilder(), id = this.meshes.length, nest = { full, pow, least, swell, flat: d[flat - 1] }, out = [], L = [], run = fn => { const i0 = b.i.length, k0 = b.parts.length; fn?.(b); return { i0, i1: b.i.length, parts: b.parts.slice(k0) }; }, made = new Map(), P = run(plant);
+    for (let l = 0; l <= d.length; l++) {
+      const most = l ? keepAt(nest, d[l - 1]) : 9, at = out.length, fn = solid[Math.min(l, solid.length - 1)]; if (fn && !made.has(fn)) made.set(fn, run(fn));
+      for (const R of [fn && made.get(fn), P]) { if (!R) continue; let i = R.i0; for (const q of R.parts) { for (; i < q.i0; i++) out.push(b.i[i]); if (q.rank < most) { if (l >= flat && q.flat) out.push(...q.flat); else for (let k = q.i0; k < q.i1; k++) out.push(b.i[k]); } i = q.i1; } for (; i < R.i1; i++) out.push(b.i[i]); }
+      L.push({ firstIndex: this.inds + at, indexCount: out.length - at, baseVertex: this.verts });
+    }
+    const bounds = b.bounds(); b.i = out; this.parts.push(b); this.verts += b.p.length / 3; this.inds += out.length; this.meshes.push({ name, id, lods: L, d, max, soft: soft ?? max * .85, shadow, foliage: true, nest, ...bounds }); this.byName[name] = id; return id;
+  }
+  /** lods: array of builder callbacks; opts {d:[d0,d1], max, soft: where it starts to fade out, shadow, foliage} */
+  add(name, lods, { d = [], max = 1e9, soft, shadow = true, foliage = false } = {}) {
     if (typeof lods === 'function') lods = [lods];
     const id = this.meshes.length, L = []; let bounds = null;
     for (const fn of lods) {
@@ -141,7 +162,8 @@ export class MeshLibrary {
       L.push({ firstIndex: this.inds, indexCount: b.i.length, baseVertex: this.verts });
       this.parts.push(b); this.verts += b.p.length / 3; this.inds += b.i.length;
     }
-    this.meshes.push({ name, id, lods: L, d, max, shadow, foliage, ...bounds }); this.byName[name] = id; return id;
+    if (!foliage) max = Math.max(max, Math.min(900, bounds.r * 330));   // nothing vanishes while it is more than a few pixels tall
+    this.meshes.push({ name, id, lods: L, d, max, soft: soft ?? max * .85, shadow, foliage, ...bounds }); this.byName[name] = id; return id;
   }
   id(name) { const i = this.byName[name]; if (i === undefined) throw new Error('unknown mesh ' + name); return i; }
   pack() {
@@ -150,8 +172,8 @@ export class MeshLibrary {
     for (const b of this.parts) {
       const n = b.p.length / 3;
       for (let k = 0; k < n; k++, v++) {
-        f[v * 7] = b.p[k * 3]; f[v * 7 + 1] = b.p[k * 3 + 1]; f[v * 7 + 2] = b.p[k * 3 + 2]; for (let j = 0; j < 2; j++) i16[v * 14 + 12 + j] = clamp(b.t[k * 2 + j] / 16, -1, 1) * 32767;
-        const o = v * 28; for (let j = 0; j < 4; j++) { i8[o + 12 + j] = clamp(b.n[k * 4 + j], -1, 1) * 127; u8[o + 16 + j] = j === 3 ? b.c[k * 4 + 3] * 255 : clamp(b.c[k * 4 + j] * 200, 0, 255); /* colour is stored ×200 so tint multipliers can exceed 1 */ u8[o + 20 + j] = b.m[k * 4 + j]; }
+        f[v * 10] = b.p[k * 3]; f[v * 10 + 1] = b.p[k * 3 + 1]; f[v * 10 + 2] = b.p[k * 3 + 2]; for (let j = 0; j < 2; j++) i16[v * 20 + 12 + j] = clamp(b.t[k * 2 + j] / 16, -1, 1) * 32767; for (let j = 0; j < 4; j++) i16[v * 20 + 14 + j] = clamp(b.g[k * 4 + j] / (j < 3 ? 4 : 1), -1, 1) * 32767; for (let j = 0; j < 3; j++) i8[v * 40 + 36 + j] = clamp(b.h[k * 3 + j], -1, 1) * 127;
+        const o = v * 40; for (let j = 0; j < 4; j++) { i8[o + 12 + j] = clamp(b.n[k * 4 + j], -1, 1) * 127; u8[o + 16 + j] = j === 3 ? b.c[k * 4 + 3] * 255 : clamp(b.c[k * 4 + j] * 200, 0, 255); /* colour is stored ×200 so tint multipliers can exceed 1 */ u8[o + 20 + j] = b.m[k * 4 + j]; }
       }
       ib.set(b.i, io); io += b.i.length;
     }

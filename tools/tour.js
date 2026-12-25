@@ -7,7 +7,7 @@ export async function tour(only) {
 }
 export async function rides() {
   await start(); const { trackPoint } = await import('/src/world/terrain.js'); let i = 0; const out = [], snap = async n => { await shot('r' + String(i++).padStart(2, '0')); out.push(n + ' ' + (G.prompt?.text || '')); };
-  const at = (x, z, y, yaw) => { Object.assign(G.pl, { x, z, y, vx: 0, vz: 0, vy: 0 }); G.ct = G.cd = null; G.camYaw = yaw; G.blend = null; };
+  const at = (x, z, y, yaw) => { Object.assign(G.pl, { x, z, y, vx: 0, vz: 0, vy: 0 }); G.rig.reset(); G.camYaw = yaw; G.blend = null; };
   G.bag.pass = 1; let q = trackPoint(-68, 4.5); at(q[0], q[2], 22, .9); for (let k = 0; k < 400 && G.prompt?.text !== 'Board the train'; k++) sim(.5); G.camYaw = .9; sim(.5); await snap('halt'); while (G.dialog) sim(.1, { act: true });
   sim(.05, { act: true }); sim(3); G.blend = null; while (G.dialog) sim(.1, { act: true }); await snap('coach'); sim(.05, { act: true }); sim(6); await snap('seat'); if (G.dialog) { while (G.dialog) sim(.1, { act: true }); }
   G.camYaw += 2.6; sim(8); await snap('coach2'); for (let k = 0; k < 200 && G.pl.ride === 'train'; k++) { sim(.5); if (/Step off/.test(G.prompt?.text + (G.prompt?.alt || ''))) sim(.05, { act: G.prompt.k === 'E' && /Step/.test(G.prompt.text), alt: true }); } sim(2); G.blend = null; sim(.2); await snap('winter halt');

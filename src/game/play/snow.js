@@ -24,6 +24,6 @@ export class Snow {
   puff(p, n) { for (let i = 0; i < n; i++) this.G.parts.add({ x: p[0], y: p[1], z: p[2], vx: (R() - .5) * 4, vy: R() * 2.6, vz: (R() - .5) * 4, fall: 5, drag: 1.5, s: .07 + R() * .08, g: .1, life: .7, r: 1, gr: 1, b: 1, a: .9, k: 0 }); }
   view() { const S = this.S, f = [Math.sin(S.yaw), Math.cos(S.yaw)], y = this.G.W.H(S.x, S.z), s = -.62; return { eye: [S.x - f[0] * 3.3 + f[1] * s, y + 2.15, S.z - f[1] * 3.3 - f[0] * s], look: [S.x + f[0] * 12, y + .55 + (this.G.W.H(S.x + f[0] * 12, S.z + f[1] * 12) - y) * .5, S.z + f[1] * 12], fovy: 47 * PI / 180 }; }
   hud() { return { title: 'Snowball Slope', big: this.t < 0 ? String(Math.ceil(-this.t)) : String(this.score), sub: this.t < 0 ? 'Point and click to throw' : `${Math.max(0, Math.ceil(LEN - this.t))} seconds left`, medals: ['Gold 40', 'Silver 22'], count: this.t < 0, cross: [this.cx, this.cy], time: this.t < 0 ? 1 : 1 - this.t / LEN }; }
-  close() { const G = this.G, I = G.W.inst, p = G.pl; for (const k of ['bulls', 'snowhat', 'snowball']) for (const i of G.pools[k]) I.scale(i, 0); p.act = null; for (const n of this.pals) { n.seated = false; n.act = null; n.v = 0; } G.camYaw = G.openYaw(PI - this.S.yaw); G.party.gather(); }
+  close() { const G = this.G, I = G.W.inst, p = G.pl; for (const k of ['bulls', 'snowhat', 'snowball']) for (const i of G.pools[k]) I.scale(i, 0); p.act = null; for (const n of this.pals) { n.seated = false; n.act = null; n.v = 0; } G.turnTo(G.openYaw(PI - this.S.yaw)); G.party.gather(); }
 }
 void cross;

@@ -8,7 +8,7 @@ export const VIEWS = {
   river: { at: 'Rosebridge', off: [-9, 9], h: 1.7, yaw: .7, pitch: -.04 }, autumn: { at: 'Maplewood', off: [4, 12], yaw: -.4, pitch: .06 }, winter: { at: 'Snowdrop', tree: 'pine', far: 8, pitch: .12 }, honey: { at: 'Honeycomb', off: [-13, 22], yaw: .5, pitch: .1 }, hill: { at: 'Windmill Hill', off: [-6, 14], h: 2, yaw: .5, pitch: .02, fov: 50 }, dusk: { at: 'Mossgate', off: [2, 13], yaw: .1, pitch: .04, hour: 18.2 },
 };
 let bare = false;
-export async function start() { if (!bare) { bare = true; const draw = R.render.bind(R); R.render = s => draw(G.camera ? { ...s, player: null } : s); } V.fixed = true; audio.on = false; Object.defineProperty(audio, 'start', { value() { }, configurable: true }); if (G.mode === 'title') { document.querySelector('.go').click(); await wait(300); } G.blend = null; sim(3); G.show = 0; }
+export async function start() { if (!bare) { bare = true; const draw = R.render.bind(R); R.render = s => draw(G.camera ? { ...s, player: null, hole: null } : s); } V.fixed = true; audio.on = false; Object.defineProperty(audio, 'start', { value() { }, configurable: true }); if (G.mode === 'title') { document.querySelector('.go').click(); await wait(300); } G.blend = null; sim(3); G.show = 0; }
 const clear = (x, z, y, r) => { for (let a = 0; a < 6.3; a += .8) if (W.col.hit(x + Math.cos(a) * r, z + Math.sin(a) * r, y)) return false; return !W.col.hit(x, z, y) && W.T.waterAt(x, z) < -99; };
 /** a tree of this kind near the place, with room to stand in front of it */
 function stand(v, p) {

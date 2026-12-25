@@ -9,40 +9,52 @@ fn moved(i: VO) -> vec2f { if (i.was.z < .5) { return vec2f(99.); } return i.was
 fn cardOf(m: vec4u, ca: u32) -> u32 { if (m.y != 4u || m.z == 0u) { return 0u; } if (m.x == 1u && pink(unpack4x8unorm(ca))) { if (m.z <= 3u) { return 4u; } if (m.z == 6u) { return 7u; } } return m.z; }
 fn pink(c: vec4f) -> bool { return (c.r > c.g * 1.12 && c.b > c.g * 1.05) || min(c.g, c.b) > .82; }
 
-fn place(p: vec3f, wind: f32, I: Inst) -> vec3f {
+/** calm: 1 = no flutter, for cards far enough away to be flat */
+fn place(p: vec3f, wind: f32, I: Inst, calm: f32) -> vec3f {
   let q = vec4f(unpack2x16snorm(I.q.x), unpack2x16snorm(I.q.y)); let s = vec3f(I.ps.w, I.sy, I.ps.w);
   var w = qrot(q, p * s) + I.ps.xyz;
   if (wind > .005) {
-    let ph = dot(I.ps.xz, vec2f(.17, .23)); let g = sin(F.cam.w * 1.1 + ph) * .6 + sin(F.cam.w * 2.7 + ph * 2.3 + p.y) * .3 + .35; let k = wind * F.wind.z * min(p.y * .35 + .25, 1.6);
-    w += vec3f(F.wind.x, 0., F.wind.y) * g * k + vec3f(sin(F.cam.w * 3.9 + w.x * 3. + w.z * 2.), cos(F.cam.w * 3.1 + w.z * 3.), sin(F.cam.w * 3.3 + w.y * 4.)) * .035 * wind;
+    let ph = dot(I.ps.xz, vec2f(.17, .23)); let g = sin(F.cam.w * 1.1 + ph) * .6 + sin(F.cam.w * 2.7 + ph * 2.3 + p.y * (1. - calm) + 3. * calm) * .3 + .35; let k = wind * F.wind.z * min(p.y * .35 + .25, 1.6);
+    w += vec3f(F.wind.x, 0., F.wind.y) * g * k + vec3f(sin(F.cam.w * 3.9 + w.x * 3. + w.z * 2.), cos(F.cam.w * 3.1 + w.z * 3.), sin(F.cam.w * 3.3 + w.y * 4.)) * .035 * wind * (1. - calm);
     let d = w - F.player.xyz; let r = length(d.xz); if (r < .85 && p.y < 1.7 && abs(d.y) < 1.6 && F.player.w > 0.) { let a = (1. - r / .85) * min(p.y, 1.) * .8; w += vec3f(d.x / (r + .05) * a, -a * .55, d.z / (r + .05) * a); }
   }
   return w;
 }
+/** Plants thin out with distance: part by part shrinks to its pin and the cards that stay swell to fill the gaps. lod = share kept, swell, how solid, how flat; pin = way to the pin / 4 m, rank (-1: always there); bend = way to where the point lies on a flat card */
+fn thin(p0: vec3f, m: vec4u, lod: vec4f, pin: vec4f, bend: vec4f) -> vec3f { if (pin.w < 0.) { return p0 + bend.xyz * lod.w; } let k = clamp((lod.x - pin.w) / (lod.x * .3), 0., 1.) * select(1., lod.y, m.y == 4u && m.z > 0u); return p0 + bend.xyz * lod.w * k + pin.xyz * 4. * (1. - k); }
+/** separate models dissolve into each other: one takes the pixels that the other leaves */
+fn gone(solid: f32) -> bool { let n = ign(9.); return select(n >= solid, n < -solid, solid < 0.); }
 /** where a vertex of the picture (not of its shadow) stands */
-fn stands(p: vec3f, wind: f32, I: Inst) -> vec3f { var w = place(p, max(wind, 0.), I); if (wind > .005 && p.y < 2.4) { let e = F.cam.xyz - w; let k = smoothstep(2.6, 1.3, length(e.xz)); w.y -= k * max(0., .75 - e.y); } return w; }   // plants duck out of the lens
-@vertex fn vs(@location(0) p: vec3f, @location(1) nw: vec4f, @location(2) c: vec4f, @location(3) m: vec4u, @location(4) ii: u32, @location(5) uv: vec2f) -> VO {
-  let I = insts[ii]; var o: VO; let q = vec4f(unpack2x16snorm(I.q.x), unpack2x16snorm(I.q.y)); let s = vec3f(I.ps.w, I.sy, I.ps.w);
-  o.wp = stands(p, nw.w, I);
+fn stands(p: vec3f, wind: f32, I: Inst, calm: f32) -> vec3f { var w = place(p, max(wind, 0.), I, calm); if (wind > .005 && p.y < 2.4) { let e = F.cam.xyz - w; let k = smoothstep(1.04, .52, length(e.xz) / F.wind.w); w.y -= k * max(0., .75 - e.y); } return w; }   // plants duck out of the lens
+@vertex fn vs(@location(0) p0: vec3f, @location(1) nw: vec4f, @location(2) c: vec4f, @location(3) m: vec4u, @location(4) ii: u32, @location(5) uv: vec2f, @location(6) lod: vec4f, @location(7) pin: vec4f, @location(8) bend: vec4f) -> VO {
+  let I = insts[ii]; let p = thin(p0, m, lod, pin, bend); var o: VO; let q = vec4f(unpack2x16snorm(I.q.x), unpack2x16snorm(I.q.y)); let s = vec3f(I.ps.w, I.sy, I.ps.w);
+  o.wp = stands(p, nw.w, I, lod.w);
   o.pos = view * vec4f(o.wp, 1.); o.n = normalize(qrot(q, nw.xyz / max(s, vec3f(1e-4)))); o.lp = p * s; o.ln = nw.xyz;
   var col = lin(c.rgb * 1.275); if (m.x == 1u) { col *= lin(unpack4x8unorm(I.ca).rgb); } else if (m.x == 2u) { col *= lin(unpack4x8unorm(I.cb).rgb); }
-  o.col = vec4f(col, c.a); o.mat = m; o.ii = ii; o.uv = uv * 16.; if (m.y == 4u) { o.mat.z = cardOf(m, I.ca); } o.was = vec3f(0.); if (f32(ii) >= F.out_.z) { let q = F.prevVP * vec4f(place(p, max(nw.w, 0.), prevI[ii - u32(F.out_.z)]), 1.); if (q.w > .05) { o.was = vec3f(q.x / q.w * .5 + .5, .5 - q.y / q.w * .5, 1.); } } return o;
+  o.col = vec4f(col, c.a); o.mat = m; o.ii = ii; o.uv = uv * 16.; if (m.y == 4u) { o.mat.z = cardOf(m, I.ca); } o.was = vec3f(0.); if (f32(ii) >= F.out_.z) { let q = F.prevVP * vec4f(place(p, max(nw.w, 0.), prevI[ii - u32(F.out_.z)], lod.w), 1.); if (q.w > .05) { o.was = vec3f(q.x / q.w * .5 + .5, .5 - q.y / q.w * .5, 1.); } } return o;
 }
+// stack = how many cards this one stands for, now that the others are gone.
 // First the depth of everything solid, then colour only for what is in front: leaves hide a great many other leaves.
-struct PO { @invariant @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) wp: vec3f, @location(2) @interpolate(flat) card: vec2u };
-@vertex fn vsPre(@location(0) p: vec3f, @location(1) nw: vec4f, @location(3) m: vec4u, @location(4) ii: u32, @location(5) uv: vec2f) -> PO { let I = insts[ii]; let w = stands(p, nw.w, I); return PO(view * vec4f(w, 1.), uv * 16., w, vec2u(cardOf(m, I.ca), m.y)); }
+struct PO { @invariant @builtin(position) pos: vec4f, @location(0) uv: vec4f, @location(1) wp: vec3f, @location(2) @interpolate(flat) card: vec3u };   // uv.z: how solid, uv.w: stack; card: plant picture, surface, how far it has faded away
+@vertex fn vsPre(@location(0) p: vec3f, @location(1) nw: vec4f, @location(3) m: vec4u, @location(4) ii: u32, @location(5) uv: vec2f, @location(6) lod: vec4f, @location(7) pin: vec4f, @location(8) bend: vec4f) -> PO { let I = insts[ii]; let w = stands(thin(p, m, lod, pin, bend), nw.w, I, lod.w); return PO(view * vec4f(w, 1.), vec4f(uv * 16., lod.z, 1. / (min(lod.x, 1.) * lod.y * lod.y)), w, vec3u(cardOf(m, I.ca), m.y, I.flags >> 8u)); }
+/** from the drone, roofs, walls, bridges and balloons open a window onto the boy: how much of this point stays */
+fn windowed(wp: vec3f) -> f32 {
+  let to = wp - F.cam.xyz; let ax = F.hole.xyz - F.cam.xyz; let L = max(length(ax), .1); let al = dot(to, ax) / L; let R = max(1.5, L * .085); let off = length(to - ax / L * al) * L / max(al, .1);
+  let k = max(smoothstep(R * .7, R * 1.2, off), max(smoothstep(L - 1.8, L - .9, al), 1. - smoothstep(-.3, .1, wp.y - F.hole.y))); return mix(1., min(k, smoothstep(.2, .32, length(to) / L)), F.hole.w);   // beside, behind and below him everything stays; right at the lens nothing does
+}
 @fragment fn fsPre() { }
-@fragment fn fsPreLeaf(i: PO) { gPix = i.pos.xy;
-  let q = F.res.x / F.out_.x; let dx = dpdx(i.uv) * q; let dy = dpdy(i.uv) * q; let k = i.card.x; let a = textureSampleGrad(leafC, rep, i.uv, max(k, 1u) - 1u, dx, dy).a; let e = abs(dot(normalize(cross(dpdx(i.wp), dpdy(i.wp))), normalize(F.cam.xyz - i.wp)));   // cards seen edge-on dissolve
+@fragment fn fsPreLeaf(i: PO) { gPix = i.pos.xy; if (i.uv.z < .999 && gone(i.uv.z)) { discard; }
+  let q = F.res.x / F.out_.x; let dx = dpdx(i.uv.xy) * q; let dy = dpdy(i.uv.xy) * q; let k = i.card.x; let a0 = textureSampleGrad(leafC, rep, i.uv.xy, max(k, 1u) - 1u, dx, dy).a; let a = a0 * i.uv.w / (1. + a0 * (i.uv.w - 1.)); let e = abs(dot(normalize(cross(dpdx(i.wp), dpdy(i.wp))), normalize(F.cam.xyz - i.wp)));   // cards seen edge-on dissolve
   // sharp edges close by; farther off, where a leaf is smaller than a pixel, coverage is dithered and evens out over frames
   if (k > 0u) { let t = max(length(dx), length(dy)) * 512.; if (k < 7u && k != 5u && e < .10 + (.26 + .4 * smoothstep(5., 1.5, distance(i.wp, F.cam.xyz))) * ign(13.)) { discard; } if (a < mix(.5, .06 + .86 * ign(5.), smoothstep(.6, 2.5, t))) { discard; } }
   // leaves step aside when they stand between the camera and the boy
-  if (k > 0u || i.card.y == 28u) { let to = i.wp - F.cam.xyz; let dc = length(to); var show = smoothstep(2.5, 3.1, dc); if (F.player.w > 0.) { let ax = F.player.xyz + vec3f(0., 1., 0.) - F.cam.xyz; let L = length(ax); let al = dot(to, ax) / L; if (al < L - .3) { let off = length(to - ax / L * al); show = min(show, select(smoothstep(.70, .95, off), smoothstep(.28, .46, off), i.card.y == 28u)); } } if (show < ign(3.)) { discard; } }
+  if (k > 0u || i.card.y == 28u) { let to = i.wp - F.cam.xyz; let dc = length(to); var show = smoothstep(1., 1.24, dc / F.wind.w); if (F.hole.w >= 0.) { let ax = F.hole.xyz - F.cam.xyz; let L = max(length(ax), .1); let al = dot(to, ax) / L; if (al < L - .3) { let off = length(to - ax / L * al) / max(1., L / 10.); show = min(show, select(smoothstep(.70, .95, off), smoothstep(.28, .46, off), i.card.y == 28u)); } } if (show < ign(3.)) { discard; } } else if (F.hole.w > 0. && windowed(i.wp) < ign(3.)) { discard; }
 }
+@fragment fn fsPreCut(i: PO) { gPix = i.pos.xy; if ((i.uv.z < .999 && gone(i.uv.z)) || min(windowed(i.wp), 1. - f32(i.card.z) / 255.) < ign(3.)) { discard; } }   // solid things that are changing or in the way
 struct LD { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) card: u32 };
-@vertex fn vsLeafDepth(@location(0) p: vec3f, @location(1) nw: vec4f, @location(3) m: vec4u, @location(4) ii: u32, @location(5) uv: vec2f) -> LD { let I = insts[ii]; return LD(view * vec4f(place(p, max(nw.w, 0.), I), 1.), uv * 16., cardOf(m, I.ca)); }
+@vertex fn vsLeafDepth(@location(0) p: vec3f, @location(1) nw: vec4f, @location(3) m: vec4u, @location(4) ii: u32, @location(5) uv: vec2f, @location(6) lod: vec4f, @location(7) pin: vec4f, @location(8) bend: vec4f) -> LD { let I = insts[ii]; return LD(view * vec4f(place(thin(p, m, lod, pin, bend) * lod.z, max(nw.w, 0.), I, lod.w), 1.), uv * 16., cardOf(m, I.ca)); }
 @fragment fn fsLeafDepth(i: LD) { let a = textureSample(leafC, rep, i.uv, max(i.card, 1u) - 1u).a; if (i.card > 0u && a < .38) { discard; } }
-@vertex fn vsDepth(@location(0) p: vec3f, @location(1) nw: vec4f, @location(4) ii: u32) -> @builtin(position) vec4f { return view * vec4f(place(p, max(nw.w, 0.), insts[ii]), 1.); }
+@vertex fn vsDepth(@location(0) p: vec3f, @location(1) nw: vec4f, @location(4) ii: u32, @location(6) lod: vec4f) -> @builtin(position) vec4f { return view * vec4f(place(p * lod.z, max(nw.w, 0.), insts[ii], 0.), 1.); }
 
 fn zig(x: f32) -> f32 { return abs(fract(x) * 2. - 1.); }
 fn balloon(lp0: vec3f, st: Style, scale: f32, fy: f32) -> vec3f {

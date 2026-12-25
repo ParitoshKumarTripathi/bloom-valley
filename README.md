@@ -21,7 +21,8 @@ node tools/serve.mjs
 | Key | Does |
 |---|---|
 | W A S D or arrows | Walk. Shift runs, Space hops |
-| Drag, wheel | Look around, zoom |
+| Drag | Look around |
+| Mouse wheel | Zoom, from Pip's own eyes (all the way in) to a drone 50 m above him (all the way out) |
 | E | Talk, plant, water, pick, board, sit, climb in |
 | F | Friends: invite them, or start an activity together |
 | B, J, M | Bag, journal, the whole valley as a map |
@@ -49,7 +50,9 @@ Progress is saved in the browser.
 
 There are no libraries and no asset files: models, textures, music and sounds are all generated from code. While the valley loads, `src/render/bake.js` has the graphics card paint every surface (stone, brick, bark, lawn, snow and so on, in `bake.wgsl`) and every leaf, needle and flower (`leaves.wgsl`). No photographs are used.
 
-`src/world/layout.js` places things in pixels of the reference picture (1768 × 998). To move a cottage, change its picture position. `src/game/story.js` holds every villager and their small talk, `src/game/quest.js` the main story, `src/game/economy.js` prices and shops, and `src/game/play/` one file per mini-game.
+Things never swap for a different-looking model as you walk up to them. A tree or bush is one model whose leaf cards are ranked: with distance they shrink away one by one while the rest grow a little to fill the gaps (`MeshLibrary.grow` in `src/core/mesh.js`). Walls, rocks and people have simpler far versions of the same size, which dissolve into each other, and everything fades in at the end of its range (`cull.wgsl`).
+
+`src/world/layout.js` places things in pixels of the reference picture (1768 × 998). To move a cottage, change its picture position. `src/game/story.js` holds every villager and their small talk, `src/game/quest.js` the main story, `src/game/economy.js` prices and shops, `src/game/camera.js` the camera and its zoom, and `src/game/play/` one file per mini-game.
 
 ## Moving to Rust
 
@@ -66,7 +69,7 @@ A cheap first step is to run the same files in a native window with a browser sh
 node tools/headless.mjs
 ```
 
-This plays the whole story without a browser: every key, every mini-game, shops, friends, garden, train, balloon, saving. It also checks that every bar of music adds up. `tools/tour.js` and `tools/looks.js` are development helpers that photograph places into `.shots/`; `looks.js` also times each drawing pass.
+This plays the whole story without a browser: every key, every mini-game, shops, friends, garden, train, balloon, saving. It also walks the lanes to check that the camera stays steady and Pip stays in the middle, that near and far versions of every model match, and that every bar of music adds up. `tools/tour.js`, `tools/looks.js`, `tools/zoom.js` and `tools/swap.js` are development helpers that photograph places into `.shots/`; `looks.js` also times each drawing pass, `zoom.js` takes one place at every step of the mouse wheel, and `swap.js` measures how much things change shape as you walk up to them.
 
 Add `?sandbox` to the address to play with a separate save.
 

@@ -8,7 +8,7 @@ struct Frame {
   fog: vec4f,      // rgb, density
   splits: vec4f,   // cascade world texel sizes xyz, shadow fade distance
   res: vec4f,      // w, h, 1/w, 1/h
-  wind: vec4f,     // x, z, strength, -
+  wind: vec4f,     // x, z, strength, how near the lens plants give way (m)
   world: vec4f,    // x0, z0, size, cells
   player: vec4f,   // xyz, active
   lens: vec4f,     // focus distance, dof strength, near, tan(fovy/2)
@@ -17,6 +17,7 @@ struct Frame {
   prevVP: mat4x4f, // last frame's view, without its sub-pixel shift
   jit: vec4f,      // sub-pixel shift (pixels), frame number, 1 = start over
   out_: vec4f,     // size of the finished picture, first moving instance, -
+  hole: vec4f,     // what the camera follows; w: -1 nothing, 0 leaves in front of it give way, up to 1 roofs and walls do too
 };
 struct Inst { ps: vec4f, sy: f32, param: f32, mesh: u32, flags: u32, q: vec2u, ca: u32, cb: u32 };
 struct Style { c: array<vec4f, 6>, k: vec4f, band: vec4f, bandC: array<vec4f, 2>, base: vec4f, pad: vec4f };

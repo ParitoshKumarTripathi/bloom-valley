@@ -98,7 +98,7 @@ const wing = b => { b.paint(0xffffff, PAT.NONE, 1, { snowMask: 0 }); b.quad([0, 
 
 export function addMovers(lib) {
   lib.add('coach', coach, { max: 1200 }); lib.add('loco', loco, { max: 1200 }); lib.add('tender', tender, { max: 1200 });
-  lib.add('balloon', [envelope(144, 36), envelope(72, 18)], { d: [170] }); lib.add('basket', basket, { max: 1100 }); lib.add('flame', flame, { max: 700, shadow: false });
+  lib.add('balloon', [envelope(144, 36), envelope(72, 18)], { d: [64] }); lib.add('basket', basket, { max: 1100 }); lib.add('flame', flame, { max: 700, shadow: false });
   lib.add('boat', boat, { max: 900 }); lib.add('swan', duck(0xffffff, 0xf2902c, 0xffffff, 1.7), { max: 420 }); lib.add('duck', duck(0xb58a5c, 0xf6b13a, 0x2f7d4f, 1), { max: 240 });
   lib.add('cow', cow, { max: 520 }); lib.add('cowhead', cowHead, { max: 520 }); lib.add('sheep', sheep, { max: 420 }); lib.add('sheephead', sheepHead, { max: 420 }); lib.add('deer', deer, { max: 420 }); lib.add('cat', cat, { max: 160 }); lib.add('dog', dog, { max: 200 }); lib.add('bird', bird, { max: 800, shadow: false }); lib.add('wing', wing, { max: 800, shadow: false });
   const P = (n, f) => lib.add(n, f, { max: 260 });
